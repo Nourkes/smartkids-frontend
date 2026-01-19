@@ -5,12 +5,13 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/educateur.dart';
 import '../models/paginated_response.dart';
 import '../services/api_service.dart';
+import '../widgets/admin_top_bar.dart';
 import 'teacher_form_page.dart';
-import 'teacher_profile_page.dart';
 
 class TeacherManagementPage extends StatefulWidget {
   const TeacherManagementPage({super.key});
   static const route = '/admin/teachers';
+
   @override
   State<TeacherManagementPage> createState() => _TeacherManagementPageState();
 }
@@ -38,7 +39,10 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
     _fetch(reset: true);
     _search.addListener(() {
       _debounce?.cancel();
-      _debounce = Timer(const Duration(milliseconds: 350), () => _fetch(reset: true));
+      _debounce = Timer(
+        const Duration(milliseconds: 350),
+            () => _fetch(reset: true),
+      );
     });
   }
 
@@ -51,14 +55,21 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
 
   Future<void> _fetch({bool reset = false}) async {
     if (_loading) return;
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
     final int page = reset ? 1 : (_page + 1);
 
     try {
-      final PaginatedResponse<Educateur> res = await ApiService.getEducateursPaginated(
+      final PaginatedResponse<Educateur> res =
+      await ApiService.getEducateursPaginated(
         page: page,
         perPage: _perPage,
-        search: _search.text.trim().isEmpty ? null : _search.text.trim(),
+        search: _search.text.trim().isEmpty
+            ? null
+            : _search.text.trim(),
       );
 
       setState(() {
@@ -70,7 +81,8 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
     } catch (e) {
       setState(() => _error = e.toString());
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Erreur: $e')));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -79,55 +91,41 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
 
   Future<void> _goCreate() async {
     final ok = await Navigator.push<bool>(
-      context, MaterialPageRoute(builder: (_) => const TeacherFormPage()),
+      context,
+      MaterialPageRoute(builder: (_) => const TeacherFormPage()),
     );
     if (ok == true) _fetch(reset: true);
   }
 
-  Future<void> _openDetails(Educateur t) async {
-    // on récupère la version détaillée (email…)
-    Educateur full = t;
-    try { full = await ApiService.getEducateur(t.id); } catch (_) {}
-    final changed = await Navigator.push<bool>(
-      context, MaterialPageRoute(builder: (_) => TeacherProfilePage(teacher: full)),
-    );
-    if (changed == true) _fetch(reset: true);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final title = GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 20, color: kPurple);
-
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white, elevation: 0,
-        title: Text('Instructors', style: title),
-        actions: [
-          IconButton(onPressed: _goCreate, icon: const Icon(Icons.add_circle_outline)),
-          const SizedBox(width: 6),
-        ],
+      appBar: const AdminTopBar(
+        title: 'Gestion des Educateurs',
       ),
+
       floatingActionButton: FloatingActionButton(
         onPressed: _goCreate,
-        backgroundColor: kPurple,
-        child: const Icon(Icons.add, color: Colors.white),
+        backgroundColor: kRed,
+        elevation: 3,
+        child: const Icon(Icons.add, color: Colors.white, size: 28),
       ),
+
       body: SafeArea(
         child: Column(
           children: [
-            // search
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
               child: TextField(
                 controller: _search,
                 decoration: InputDecoration(
-                  hintText: 'Search name, email…',
-                  prefixIcon: const Icon(Icons.search),
-                  filled: true, fillColor: const Color(0xFFF5F4F9),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  hintText: 'Rechercher par nom ou email',
+                  prefixIcon:
+                  const Icon(Icons.search_rounded, color: kPurple),
+                  filled: true,
+                  fillColor: const Color(0xFFF9F9FB),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(18),
                     borderSide: BorderSide.none,
                   ),
                 ),
@@ -137,39 +135,123 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                child: Text(_error!,
+                    style: const TextStyle(color: Colors.red)),
               ),
 
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => _fetch(reset: true),
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: (n) {
-                    if (n.metrics.pixels >= n.metrics.maxScrollExtent - 120 &&
-                        !_loading && _page < _lastPage) {
-                      _fetch(); // charge page suivante
-                    }
-                    return false;
-                  },
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 100),
-                    itemCount: _items.length + (_loading ? 1 : 0),
-                    itemBuilder: (_, i) {
-                      if (i >= _items.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      final t = _items[i];
-                      return _TeacherCard(
-                        color: i.isEven ? kGreen : kPurple,
-                        teacher: t,
-                        onTap: () => _openDetails(t),
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 100),
+                itemCount: _items.length + (_loading ? 1 : 0),
+                itemBuilder: (_, i) {
+                  if (i >= _items.length) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child:
+                      Center(child: CircularProgressIndicator()),
+                    );
+                  }
+
+                  final t = _items[i];
+
+                  return _TeacherCard(
+                    color: i.isEven ? kGreen : kPurple,
+                    teacher: t,
+
+                    onEdit: () async {
+                      final ok = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              TeacherFormPage(initial: t),
+                        ),
                       );
+                      if (ok == true) _fetch(reset: true);
                     },
-                  ),
-                ),
+
+                    onDelete: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => Dialog(
+                          backgroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Padding(
+                            padding:
+                            const EdgeInsets.fromLTRB(22, 22, 22, 18),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment:
+                              CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Supprimer l’éducateur',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Voulez-vous vraiment supprimer\n${t.displayName} ?',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 14,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                                const SizedBox(height: 24),
+                                Row(
+                                  children: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context, false),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: _TeacherManagementPageState.kPurple, // 💜 lavender
+                                      ),
+                                      child: Text(
+                                        'Annuler',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+
+                                    const Spacer(),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: _TeacherManagementPageState.kRed,
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                                      ),
+                                      onPressed: () => Navigator.pop(context, true),
+                                      child: Text(
+                                        'Supprimer',
+                                        style: GoogleFonts.poppins(
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white, // ✅ BLANC
+                                        ),
+                                      ),
+                                    ),
+
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+
+                      if (confirm == true) {
+                        _fetch(reset: true);
+                      }
+                    },
+                  );
+                },
               ),
             ),
           ],
@@ -179,98 +261,158 @@ class _TeacherManagementPageState extends State<TeacherManagementPage> {
   }
 }
 
-/* ---------- Carte enseignant ---------- */
+/* ---------- INFO ROW ---------- */
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: Colors.black45),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 90,
+          child: Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 13, color: Colors.black54)),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/* ---------- CARD ---------- */
 
 class _TeacherCard extends StatelessWidget {
   const _TeacherCard({
     required this.teacher,
-    required this.onTap,
     required this.color,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final Educateur teacher;
-  final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = (teacher.diplome ?? teacher.diplome ?? '—');
     final email = teacher.user?.email ?? '—';
-    final phone = teacher.telephone ??  '—';
+    final phone = teacher.telephone ?? '—';
+    final diplome = teacher.diplome ?? '—';
+    final salaire = teacher.salaire != null
+        ? '${teacher.salaire!.toStringAsFixed(0)} DT'
+        : '—';
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: const [
-            BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 6)),
-          ],
-          border: Border.all(color: const Color(0xFFE8E8EF)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // avatar
-            Container(
-              width: 48, height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: color.withOpacity(.25),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFEAEAF0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 14,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: color.withOpacity(.25),
+                child: Text(
+                  teacher.displayName.characters.first.toUpperCase(),
+                  style: GoogleFonts.poppins(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: color),
+                ),
               ),
-              child: const Icon(Icons.person, color: Colors.black54),
-            ),
-            const SizedBox(width: 12),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(teacher.displayName,
+                        style: GoogleFonts.poppins(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700)),
+                    Text(diplome,
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            color: Colors.black54)),
+                    Text('Salaire : $salaire',
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ],
+          ),
 
-            // texts
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(teacher.displayName,
-                      style: GoogleFonts.poppins(fontSize: 15.5, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(subtitle,
-                      style: GoogleFonts.inter(fontSize: 12.5, color: Colors.black54)),
-                  const SizedBox(height: 8),
+          const SizedBox(height: 16),
+          const Divider(),
+          _InfoRow(
+              icon: Icons.phone_outlined,
+              label: 'Téléphone',
+              value: phone),
+          const SizedBox(height: 8),
+          _InfoRow(
+              icon: Icons.email_outlined,
+              label: 'Email',
+              value: email),
+          const SizedBox(height: 12),
 
-                  Row(
-                    children: [
-                      const Icon(Icons.email_outlined, size: 16, color: Colors.black45),
-                      const SizedBox(width: 6),
-                      Expanded(child: Text(email, style: GoogleFonts.inter(fontSize: 12))),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.phone_outlined, size: 16, color: Colors.black45),
-                      const SizedBox(width: 6),
-                      Text(phone, style: GoogleFonts.inter(fontSize: 12)),
-                    ],
-                  ),
-                ],
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Modifier'),
+                style: TextButton.styleFrom(
+                  foregroundColor: _TeacherManagementPageState.kGreen,
+                ),
               ),
-            ),
-
-            // petit badge (optionnel)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: color.withOpacity(.18),
-                borderRadius: BorderRadius.circular(999),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Supprimer'),
+                style: TextButton.styleFrom(
+                  foregroundColor: _TeacherManagementPageState.kRed,),
               ),
-              child: Text(
-                'INS-${teacher.id.toString().padLeft(3, '0')}',
-                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../config/api_config.dart';
 import '../../services/grades_api.dart';
+import '../../theme/app_colors.dart';
 import '../../widgets/edu_top_bar.dart';
 import '../../widgets/edu_side_drawer.dart';
 class EducateurGradesPage extends StatefulWidget {
@@ -131,23 +132,56 @@ class _EducateurGradesPageState extends State<EducateurGradesPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.pageBg,
       appBar: const EduTopBar(title: 'Saisie de notes'),
       drawer: const EduSideDrawer(),
-      body: _loading ? const Center(child:CircularProgressIndicator())
-          : _error!=null ? Center(child: Text(_error!))
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(
+        child: Text(
+          _error!,
+          style: const TextStyle(color: Colors.red),
+        ),
+      )
           : Column(
         children: [
           _filters(),
           const Divider(height: 1),
           Expanded(child: _list()),
           SafeArea(
-            child: Padding(
+            child: Container(
               padding: const EdgeInsets.all(12),
-              child: FilledButton.icon(
-                onPressed: _save,
-                icon: const Icon(Icons.save),
-                label: const Text('Enregistrer'),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  top: BorderSide(color: AppColors.divider),
+                ),
               ),
+              child:SizedBox(
+                width: 180,
+                height: 48,
+                child: FilledButton.icon(
+                  onPressed: _save,
+                  icon: const Icon(Icons.save_rounded, size: 20),
+                  label: const Text('Enregistrer'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.lavender,
+                    foregroundColor: Colors.white,
+                    elevation: 2,
+                    shadowColor: AppColors.lavender.withOpacity(0.35),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                  ),
+                ),
+              ),
+
             ),
           )
         ],
@@ -155,110 +189,200 @@ class _EducateurGradesPageState extends State<EducateurGradesPage> {
     );
   }
 
-  Widget _filters(){
+
+  Widget _filters() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12,10,12,8),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ===== LIGNE 1 =====
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<_Classe>(
-                    isExpanded: true,
-                    value: _selectedClasse,
-                    items: _classes.map((c)=>DropdownMenuItem(value: c, child: Text(c.nom))).toList(),
-                    onChanged: (v) async {
-                      if(v==null) return;
-                      setState(()=>_selectedClasse=v);
-                      setState(()=>_loading=true);
-                      _subjects = await _fetchSubjects(v.id);
-                      _selectedSubject = _subjects.isNotEmpty ? _subjects.first : null;
-                      await _loadRoster();
-                      if(mounted) setState(()=>_loading=false);
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              DropdownButton<int>(
-                value: _term,
-                items: const [
-                  DropdownMenuItem(value: 1, child: Text('Sem. 1')),
-                  DropdownMenuItem(value: 2, child: Text('Sem. 2')),
-                ],
-                onChanged: (v) async {
-                  if(v==null) return;
-                  setState(()=>_term=v);
-                  setState(()=>_loading=true);
-                  await _loadRoster();
-                  if(mounted) setState(()=>_loading=false);
-                },
-              ),
+              Expanded(child: _classeDropdown()),
+              const SizedBox(width: 24),
+              _semesterToggle(),
             ],
           ),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<_Matiere>(
-                    isExpanded: true,
-                    value: _selectedSubject,
-                    hint: const Text('Matière'),
-                    items: _subjects.map((m)=>DropdownMenuItem(value:m, child: Text(m.nom))).toList(),
-                    onChanged: (m) async {
-                      setState(()=>_selectedSubject=m);
-                      setState(()=>_loading=true);
-                      await _loadRoster();
-                      if(mounted) setState(()=>_loading=false);
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(_year, style: const TextStyle(fontWeight: FontWeight.w600)),
-            ],
-          ),
+
+          const SizedBox(height: 14),
+
+          // ===== LIGNE 2 =====
+          _matiereDropdown(),
         ],
       ),
     );
   }
 
-  Widget _list(){
+
+
+
+  Widget _semesterToggle() {
+    Widget item(String label, int value) {
+      final selected = _term == value;
+      return GestureDetector(
+        onTap: () async {
+          setState(() => _term = value);
+          setState(() => _loading = true);
+          await _loadRoster();
+          if (mounted) setState(() => _loading = false);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black,
+                ),
+              ),
+              const SizedBox(height: 6),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 2,
+                width: 24,
+                color: selected ? AppColors.lavender : Colors.transparent,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        item('S1', 1),
+        item('S2', 2),
+      ],
+    );
+  }
+
+
+
+
+
+  Widget _classeDropdown() {
+    return CleanDropdown<_Classe>(
+      value: _selectedClasse,
+      items: _classes,
+      color: AppColors.lavender,
+      labelOf: (c) => c.nom,
+      onChanged: (v) async {
+        setState(() => _selectedClasse = v);
+        setState(() => _loading = true);
+        _subjects = await _fetchSubjects(v.id);
+        _selectedSubject = _subjects.isNotEmpty ? _subjects.first : null;
+        await _loadRoster();
+        if (mounted) setState(() => _loading = false);
+      },
+    );
+  }
+
+
+
+  Widget dropdownListItem({
+    required String text,
+    required bool selected,
+    required Color highlightColor,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      color: selected ? highlightColor : Colors.transparent,
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.black,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+  static const List<String> _gradeItems = ['A', 'B', 'C', 'D'];
+
+
+
+  Widget _matiereDropdown() {
+    return CleanDropdown<_Matiere>(
+      value: _selectedSubject,
+      items: _subjects,
+      color: AppColors.mint,
+      labelOf: (m) => m.nom,
+      onChanged: (m) async {
+        setState(() => _selectedSubject = m);
+        setState(() => _loading = true);
+        await _loadRoster();
+        if (mounted) setState(() => _loading = false);
+      },
+    );
+  }
+
+  Widget _list() {
     return ListView.separated(
       itemCount: _rows.length,
-      separatorBuilder: (_, __)=> const Divider(height: 1),
-      itemBuilder: (_, i){
+      separatorBuilder: (_, __) => Divider(
+        height: 1,
+        color: AppColors.divider,
+      ),
+      itemBuilder: (_, i) {
         final r = _rows[i];
-        return ListTile(
-          title: Text(r.name),
-          subtitle: TextField(
-            decoration: const InputDecoration(
-              isDense: true,
-              hintText: 'Remarque (optionnel)',
-              border: InputBorder.none,
-            ),
-            controller: r.remarkCtrl,
-            onChanged: (v)=> r.remark=v,
-          ),
-          trailing: DropdownButton<String>(
-            value: r.grade.isEmpty ? null : r.grade,
-            hint: const Text('Note'),
-            items: const [
-              DropdownMenuItem(value:'A', child: Text('A')),
-              DropdownMenuItem(value:'B', child: Text('B')),
-              DropdownMenuItem(value:'C', child: Text('C')),
-              DropdownMenuItem(value:'D', child: Text('D')),
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  r.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.black,
+                  ),
+                ),
+              ),
+
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: r.grade.isEmpty ? null : r.grade,
+                  hint: const Text(
+                    'Note',
+                    style: TextStyle(
+                      color: AppColors.pink,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.pink,
+                  ),
+                  style: const TextStyle(
+                    color: AppColors.pink,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  dropdownColor: Colors.white,
+                  items: const [
+                    DropdownMenuItem(value: 'A', child: Text('A')),
+                    DropdownMenuItem(value: 'B', child: Text('B')),
+                    DropdownMenuItem(value: 'C', child: Text('C')),
+                    DropdownMenuItem(value: 'D', child: Text('D')),
+                  ],
+                  onChanged: (v) => setState(() => r.grade = v ?? ''),
+                ),
+              ),
             ],
-            onChanged: (v)=> setState(()=> r.grade = v ?? ''),
           ),
         );
       },
     );
   }
+
 }
 
-class _Classe{
+  class _Classe{
   final int id; final String nom;
   _Classe(this.id,this.nom);
   factory _Classe.fromAny(dynamic j){
@@ -274,6 +398,25 @@ class _Matiere{
   final int id; final String nom;
   _Matiere(this.id,this.nom);
 }
+Widget _dropdownItem({
+  required String text,
+  required bool selected,
+  required Color highlightColor,
+}) {
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    color: selected ? highlightColor.withOpacity(0.22) : Colors.transparent,
+    child: Text(
+      text,
+      style: const TextStyle(
+        color: Colors.black,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
 
 class _Row{
   final int enfantId;
@@ -288,4 +431,100 @@ class _Row{
     required this.grade,
     required this.remark,
   }): remarkCtrl = TextEditingController(text: remark);
+}
+Widget dropdownMenuItem({
+  required String text,
+  required bool selected,
+  required Color highlightColor,
+}) {
+  return Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    color: selected ? highlightColor : Colors.transparent,
+    child: Text(
+      text,
+      style: const TextStyle(
+        color: Colors.black,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+class CleanDropdown<T> extends StatelessWidget {
+  final T? value;
+  final List<T> items;
+  final String Function(T) labelOf;
+  final Color color;
+  final ValueChanged<T> onChanged;
+
+  const CleanDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.labelOf,
+    required this.color,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<T>(
+      onSelected: onChanged,
+      color: Colors.white,
+      elevation: 6,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: color),
+      ),
+      itemBuilder: (ctx) {
+        return items.map((e) {
+          final selected = value == e;
+          return PopupMenuItem<T>(
+            value: e,
+            padding: EdgeInsets.zero,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              color: selected ? color : Colors.transparent,
+              child: Text(
+                labelOf(e),
+                style: const TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          );
+        }).toList();
+      },
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color, width: 1.5),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                value == null ? '' : labelOf(value as T),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: color,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -1,11 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:intl/intl.dart';
 
-import '../models/activite.dart';
-import '../models/paginated_response.dart';
-import '../services/activites_api.dart';
-import '../services/api_service.dart' show ApiException; // pour ApiException
+import '../../models/activite.dart';
+import '../../services/activites_api.dart';
+import '../../theme/app_colors.dart';
+import '../../config/api_config.dart';
+
+// ➕ page création / édition
+import '../utils/ui_snackbar.dart';
 import 'event_create_page.dart';
+
+// ====== STYLES ======
+
+final Color pink20 = AppColors.pink.withOpacity(0.20);
+final Color mint20 = AppColors.mint.withOpacity(0.20);
+final Color lavender20 = AppColors.lavender.withOpacity(0.20);
+final Color yellow20 = AppColors.yellow.withOpacity(0.20);
+
+const kRadius = 26.0;
+const kShadow = [
+  BoxShadow(
+    color: Color(0x12000000),
+    blurRadius: 4,
+    offset: Offset(0, 2),
+  ),
+];
+
+// ====== PAGE ADMIN ======
 
 class ActivitesAdminPage extends StatefulWidget {
   const ActivitesAdminPage({super.key});
@@ -16,210 +41,429 @@ class ActivitesAdminPage extends StatefulWidget {
 }
 
 class _ActivitesAdminPageState extends State<ActivitesAdminPage> {
-  Future<PaginatedResponse<Activite>>? _future;
-  int _page = 1;
-  int _perPage = 10;
-  String _search = '';
-
-  final _searchCtrl = TextEditingController();
+  Future<List<Activite>>? _future;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _reload();
   }
 
-  void _load() {
+  void _reload() {
     setState(() {
-      _future = ActivitesApi.fetchPaginated(        // <-- ancien: adminList
-        page: _page,
-        perPage: _perPage,
-        search: _search.isEmpty ? null : _search,
-      );
+      _future = ActivitesApi.list(scope: 'admin');
     });
   }
 
-  Future<void> _delete(int id) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Supprimer ?'),
-        content: const Text('Confirmer la suppression de cette activité ?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Supprimer')),
-        ],
-      ),
-    );
-    if (ok != true) return;
+  Future<void> _deleteActivity(int id) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/admin/activites/$id');
+    final r = await http.delete(uri, headers: ApiConfig.headers);
 
-    try {
-      await ActivitesApi.deleteActivite(id);        // <-- ancien: remove
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Activité supprimée')));
-      _load();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    if (!mounted) return;
+
+    if (r.statusCode == 200 || r.statusCode == 204) {
+      _reload();
+
+      showAppSnackBar(
+        context,
+        message: 'Activité supprimée',
+        color: AppColors.pink,
+        icon: Icons.delete_rounded,
+      );
+    } else {
+      showAppSnackBar(
+        context,
+        message: 'Erreur lors de la suppression',
+        color: Colors.redAccent,
+        icon: Icons.error_rounded,
+      );
     }
-  }
 
-  Future<void> _edit(int id) async {
-    final changed = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => EventCreatePage(activiteId: id)),
-    );
-    if (changed == true) _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    const pad = 24.0;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Activités — Admin'),
-        actions: [
-          IconButton(
-            tooltip: 'Nouvelle activité',
-            onPressed: () async {
-              final created = await Navigator.push<bool>(
-                context,
-                MaterialPageRoute(builder: (_) => const EventCreatePage()),
-              );
-              if (created == true) _load();
-            },
-            icon: const Icon(Icons.add),
-          ),
-        ],
+      backgroundColor: Colors.white,
+
+      // ➕ AJOUTER
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: AppColors.pink,
+        child: const Icon(Icons.add, color: Colors.white),
+        onPressed: () async {
+          final ok = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(builder: (_) => const EventCreatePage()),
+          );
+          if (ok == true) _reload();
+        },
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'Rechercher par nom / description / type',
-                      prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
-                      isDense: true,
+
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+
+              // ⬅️ BACK
+              SizedBox(
+                height: 56, // ✅ même hauteur qu’un AppBar
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      splashRadius: 22,
+                      icon: const Icon(
+                        Icons.chevron_left_rounded,
+                        size: 28,
+                        color: AppColors.pink,
+                      ),
+                      onPressed: () => Navigator.pop(context),
                     ),
-                    onSubmitted: (_) {
-                      _search = _searchCtrl.text.trim();
-                      _page = 1;
-                      _load();
-                    },
+
+                    const SizedBox(width: 8),
+
+                    Text(
+                      'Gérer Activités',
+                      style: TextStyle(
+                        fontSize: 20,           // ✅ même taille que AdminTopBar
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.pink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+
+              const SizedBox(height: 16),
+
+              Expanded(
+                child: FutureBuilder<List<Activite>>(
+                  future: _future,
+                  builder: (context, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) {
+                      return const _Skeleton();
+                    }
+
+                    if (snap.hasError) {
+                      return const Center(child: Text('Erreur chargement'));
+                    }
+
+                    final items = snap.data ?? [];
+                    if (items.isEmpty) {
+                      return const Center(child: Text('Aucune activité'));
+                    }
+
+                    return MasonryGridView.count(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 16,
+                      crossAxisSpacing: 16,
+                      padding: const EdgeInsets.only(bottom: 100),
+                      itemCount: items.length,
+                      itemBuilder: (_, i) {
+                        final a = items[i];
+
+                        return _AdminActiviteCard(
+                          item: a,
+                          index: i,
+
+                          // ✏️ EDIT
+                          onEdit: () async {
+                            final ok = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => EventCreatePage(
+                                  activiteId: a.id, // ✅ C’EST ÇA QUI MANQUAIT
+                                ),
+                              ),
+                            );
+
+                            if (ok == true && mounted) {
+                              _reload();
+                            }
+                          },
+
+
+                          // 🗑️ DELETE
+                          onDelete: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (_) => AlertDialog(
+                                backgroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                                contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                                actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+
+                                title: Text(
+                                  'Supprimer',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.pink,
+                                  ),
+                                ),
+
+                                content: Text(
+                                  'Voulez-vous vraiment supprimer cette activité ?',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    color: Colors.black87,
+                                  ),
+                                ),
+
+                                actions: [
+                                  // ❌ ANNULER
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context, false),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: AppColors.lavender,
+                                      textStyle: GoogleFonts.poppins(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    child: const Text('Annuler'),
+                                  ),
+
+                                  // 🗑️ SUPPRIMER
+                                  ElevatedButton(
+                                    onPressed: () => Navigator.pop(context, true),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.pink,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                      textStyle: GoogleFonts.poppins(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    child: const Text('Supprimer'),
+                                  ),
+                                ],
+                              ),
+                            );
+
+                            if (ok == true) {
+                              await _deleteActivity(a.id!);
+                            }
+                          },
+
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ====== CARD ADMIN ======
+
+class _AdminActiviteCard extends StatelessWidget {
+  final Activite item;
+  final int index;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _AdminActiviteCard({
+    required this.item,
+    required this.index,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  Color _bg() {
+    final palette = [pink20, lavender20, yellow20, mint20];
+    return palette[index % palette.length];
+  }
+
+  String _formatDate(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final d = DateTime.tryParse(iso);
+    if (d == null) return '';
+    return DateFormat('dd MMM yyyy').format(d);
+  }
+
+  String _formatHour(String? h) {
+    if (h == null || h.isEmpty) return '';
+    return h.length >= 5 ? h.substring(0, 5) : h;
+  }
+
+  String _formatTime(String? start, String? end) {
+    if (start == null || end == null) return '';
+    return '${_formatHour(start)} – ${_formatHour(end)}';
+  }
+
+  String _resolveImg(String? u) {
+    if (u == null || u.trim().isEmpty) return '';
+
+    var url = u.trim();
+    url = url.replaceFirst(
+      'http://10.0.2.2:8000/',
+      'http://10.0.2.2/smartkids-backend/public/',
+    );
+
+    if (url.startsWith('http')) return url;
+    if (url.startsWith('/')) {
+      return 'http://10.0.2.2/smartkids-backend/public$url';
+    }
+    return 'http://10.0.2.2/smartkids-backend/public/$url';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final img = _resolveImg(item.imageUrl);
+    final showImg = img.isNotEmpty;
+    final price = item.prix?.trim();
+
+    return Container(
+      height: showImg ? 290 : 220,
+      decoration: BoxDecoration(
+        color: _bg(),
+        borderRadius: BorderRadius.circular(kRadius),
+        boxShadow: kShadow,
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // TITRE + PRIX
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  item.nom,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () {
-                    _search = _searchCtrl.text.trim();
-                    _page = 1;
-                    _load();
-                  },
-                  child: const Text('Rechercher'),
+              ),
+              if (price != null && price.isNotEmpty)
+                Text(
+                  '$price DT',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.pink,
+                  ),
+                ),
+            ],
+          ),
+
+          const SizedBox(height: 6),
+
+          Text(
+            _formatDate(item.dateActivite),
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: AppColors.textMuted,
+            ),
+          ),
+
+          if (item.heureDebut != null && item.heureFin != null)
+            Text(
+              _formatTime(item.heureDebut, item.heureFin),
+              style: GoogleFonts.outfit(
+                fontSize: 13,
+                color: AppColors.textMuted,
+              ),
+            ),
+
+          if (showImg) ...[
+            const SizedBox(height: 10),
+            Expanded(
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Image.network(
+                    img,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) =>
+                    const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            ),
+          ] else
+            const Spacer(),
+
+          Align(
+            alignment: Alignment.bottomRight,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  onTap: onEdit,
+                  borderRadius: BorderRadius.circular(20),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.edit_rounded,
+                      size: 18,
+                      color: AppColors.lavender,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: onDelete,
+                  borderRadius: BorderRadius.circular(20),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: AppColors.pink,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: FutureBuilder<PaginatedResponse<Activite>>(
-              future: _future,
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snap.hasError) {
-                  return Center(child: Text('Erreur: ${snap.error}'));
-                }
-                final page = snap.data!;
-                final items = page.data;
-                if (items.isEmpty) {
-                  return const Center(child: Text('Aucune activité'));
-                }
-
-                return Column(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          columns: const [
-                            DataColumn(label: Text('Nom')),
-                            DataColumn(label: Text('Type')),
-                            DataColumn(label: Text('Date')),
-                            DataColumn(label: Text('Heure')),
-                            DataColumn(label: Text('Prix')),
-                            DataColumn(label: Text('Actions')),
-                          ],
-                          rows: items.map((a) {
-                            return DataRow(cells: [
-                              DataCell(Text(a.nom)),
-                              DataCell(Text(a.type ?? '-')),
-                              DataCell(Text(a.dateActivite ?? '-')),
-                              DataCell(Text(a.time ?? '-')),
-                              DataCell(Text(a.prix ?? '-')),
-                              DataCell(Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Modifier',
-                                    icon: const Icon(Icons.edit_outlined),
-                                    onPressed: () => _edit(a.id),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Supprimer',
-                                    icon: const Icon(Icons.delete_outline),
-                                    onPressed: () => _delete(a.id),
-                                  ),
-                                ],
-                              )),
-                            ]);
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Page ${page.currentPage} / ${page.lastPage}  •  ${page.total} éléments',
-                            style: GoogleFonts.poppins(fontSize: 12),
-                          ),
-                          const SizedBox(width: 12),
-                          IconButton(
-                            onPressed: page.currentPage > 1
-                                ? () {
-                              _page = page.currentPage - 1;
-                              _load();
-                            }
-                                : null,
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          IconButton(
-                            onPressed: page.currentPage < page.lastPage
-                                ? () {
-                              _page = page.currentPage + 1;
-                              _load();
-                            }
-                                : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
         ],
+      ),
+    );
+  }
+}
+
+// ====== SKELETON ======
+
+class _Skeleton extends StatelessWidget {
+  const _Skeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final heights = [250.0, 180.0, 180.0, 250.0];
+    return MasonryGridView.count(
+      crossAxisCount: 2,
+      mainAxisSpacing: 16,
+      crossAxisSpacing: 16,
+      itemCount: heights.length,
+      itemBuilder: (_, i) => Container(
+        height: heights[i],
+        decoration: BoxDecoration(
+          color: Colors.black12,
+          borderRadius: BorderRadius.circular(kRadius),
+        ),
       ),
     );
   }

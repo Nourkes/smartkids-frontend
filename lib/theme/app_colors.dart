@@ -14,6 +14,6 @@ class AppColors {
   static const fieldFill   = Color(0xFFF9F9FB);
   static const fieldBorder = Color(0xFFE4E5EA);
   static const divider     = Color(0xFFE6E6EC);
-  static const pageBg      = Color(0xFFF3F3F6);
+  static const pageBg      = Color(0xFFFFFFFF);
   static const shadow      = Color(0x1A000000);
 }

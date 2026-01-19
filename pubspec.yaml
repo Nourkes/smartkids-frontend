@@ -42,11 +42,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/illustrations/
-    - assets/icons/features/
-    - assets/icons/services/
-    - assets/icons/team/
-    - assets/icons/contact/
-    - assets/images/weekly_meal_bg.png
-     #assets/
+    - assets/icons/
+    - assets/images/
+    - assets/icons/admin/
+
+  fonts:
+    - family: LuckiestGuy
+      fonts:
+        - asset: assets/fonts/LuckiestGuy-Regular.ttf
+          weight: 400
+    #assets/
 
 

@@ -18,6 +18,9 @@ import '../generate_emplois_page.dart';
 
 import '../activites_page.dart';
 import '../activites_admin_page.dart';
+import 'package:smartkids_clean/screens/admin/financial_overview_screen.dart';
+
+import 'admin_inscriptions_page.dart';
 class AdminDashboard extends StatelessWidget {
   const AdminDashboard({super.key});
   static const String route = '/admin/dashboard';
@@ -31,29 +34,41 @@ class AdminDashboard extends StatelessWidget {
     final items = <_DashItem>[
       _DashItem(
         label: 'Dashboard',
+        iconPath: 'assets/icons/admin/dashboard.png',
         onTap: () => Navigator.of(context).pushNamed(GlobalStatPage.route),
       ),      _DashItem(
         label: 'Students',
+        iconPath: 'assets/icons/admin/students.png',
         onTap: () => Navigator.of(context).pushNamed(StudentManagementPage.route),
       ),
       _DashItem(label: 'Teachers',
+        iconPath: 'assets/icons/admin/teachers.png',
         onTap: () => Navigator.of(context).pushNamed(TeacherManagementPage.route),
       ),
       _DashItem(label: 'Parent',
+        iconPath: 'assets/icons/admin/parents.png',
         onTap: () => Navigator.of(context).pushNamed(ParentManagementPage.route),),
-      _DashItem(label: 'Attendance',
-    onTap: () => Navigator.of(context).pushNamed(EventCreatePage.route),),
+      _DashItem(label: 'Activites',
+        iconPath: 'assets/icons/admin/activite.png',
+    onTap: () => Navigator.of(context).pushNamed(ActivitesAdminPage.route),),
 
-      _DashItem(label: 'Finance'),
-      _DashItem(label: 'Calender',
+      _DashItem(label: 'Finance',
+        iconPath: 'assets/icons/admin/finance.png',
+    onTap: () => Navigator.of(context).pushNamed(FinancialOverviewScreen.route),),
+
+
+      _DashItem(label: 'Emploi',
+        iconPath: 'assets/icons/admin/calender.png',
     onTap: () => Navigator.of(context).pushNamed(EmploiClasseAnneePage.route),),
 
-      _DashItem(label: 'Message'),
+      _DashItem(label: 'Inscription',
+        iconPath: 'assets/icons/admin/inscription.png',
+        onTap: () => Navigator.of(context).pushNamed(AdminInscriptionsPage.route),),
       _DashItem(label: 'Menu',
+        iconPath: 'assets/icons/admin/cantine.png',
         onTap: () => Navigator.of(context).pushNamed(WeeklyMenuAdminPage.route),),
 
-      _DashItem(label: 'calender1',
-        onTap: () => Navigator.of(context).pushNamed(GenerateEmploisPage.route),),
+
 
     ];
 
@@ -105,8 +120,10 @@ class AdminDashboard extends StatelessWidget {
                     final it = items[i];
                     return _DashCircle(
                       label: it.label,
-                      onTap: it.onTap, // 👈 navigation branchée ici
+                      iconPath: it.iconPath, // 👈 IMPORTANT
+                      onTap: it.onTap,
                     );
+
                   },
                 ),
               ),

@@ -1,22 +1,23 @@
-// lib/payments/payment_screen.dart
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
-// ✅ AJOUTE CET IMPORT pour récupérer headers/token/timeout
 import '../../config/api_config.dart';
+import '../../theme/app_colors.dart';
 
 enum PayPlan { inscription, activite }
-enum PayType { mensuelle, trimestrielle }
+enum PayType { mensuelle, trimestrielle, annuelle }
 
 class PaymentScreen extends StatefulWidget {
   final String quoteUrl;
   final String confirmUrl;
+  final bool allowPlanChoice; // ✅ contrôle depuis PaymentWelcomeScreen
 
   const PaymentScreen({
     super.key,
     required this.quoteUrl,
     required this.confirmUrl,
+    this.allowPlanChoice = false, // par défaut ❌ (activités)
   });
 
   @override
@@ -28,19 +29,16 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool _submitting = false;
   String? _error;
 
-  // Données serveur
-  double? _montantDu;   // dû "maintenant"
-  double? _mensuel;     // plein mensuel (scolarité)
-  bool _lockedFirstMonth = false; // 1er mois => UI verrouillée par le lien
+  double? _montantDu;
+  double? _mensuel;
+  bool _lockedFirstMonth = true;
 
-  // État UI
   PayPlan _plan = PayPlan.inscription;
   PayType _type = PayType.mensuelle;
 
-  // Champs visuels (non validés)
   final _nameCtrl = TextEditingController();
   final _cardCtrl = TextEditingController();
-  final _cvvCtrl  = TextEditingController();
+  final _cvvCtrl = TextEditingController();
   String? _month;
   String? _year;
 
@@ -58,79 +56,56 @@ class _PaymentScreenState extends State<PaymentScreen> {
     super.dispose();
   }
 
+  // ===================== API =====================
+
   Future<void> _fetchQuote() async {
     setState(() {
       _loading = true;
       _error = null;
     });
+
     try {
-      // ✅ ENVOIE LES HEADERS (Authorization + JSON) + TIMEOUT
       final r = await http
           .get(Uri.parse(widget.quoteUrl), headers: ApiConfig.headers)
           .timeout(ApiConfig.timeout);
 
-      if (r.statusCode != 200) {
-        // Essaie d'extraire le message d'erreur du backend
-        String msg = 'Erreur ${r.statusCode} : ${r.reasonPhrase}';
-        try {
-          final jr = json.decode(r.body);
-          if (jr is Map && jr['message'] is String) {
-            msg = 'Erreur ${r.statusCode} : ${jr['message']}';
-          }
-        } catch (_) {}
-        throw Exception(msg);
-      }
+      if (r.statusCode != 200) throw Exception('Erreur ${r.statusCode}');
 
-      final decoded = json.decode(r.body);
+      final root = json.decode(r.body);
       final Map<String, dynamic> j =
-      decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
+      root is Map ? Map<String, dynamic>.from(root) : {};
 
-      final Map<String, dynamic> d = j['quote_details'] is Map
-          ? Map<String, dynamic>.from(j['quote_details'] as Map)
-          : <String, dynamic>{};
+      final Map<String, dynamic> d =
+      j['quote_details'] is Map
+          ? Map<String, dynamic>.from(j['quote_details'])
+          : {};
 
-      final Map<String, dynamic> pricing = j['pricing'] is Map
-          ? Map<String, dynamic>.from(j['pricing'] as Map)
-          : <String, dynamic>{};
+      final Map<String, dynamic> pricing =
+      j['pricing'] is Map
+          ? Map<String, dynamic>.from(j['pricing'])
+          : {};
 
       setState(() {
         _montantDu = (j['montant_du'] as num?)?.toDouble();
-        _mensuel   = (d['montant_mensuel'] as num?)?.toDouble();
-        _mensuel ??= (pricing['mensuel'] as num?)?.toDouble();
+        _mensuel = (d['montant_mensuel'] as num?)?.toDouble()
+            ?? (pricing['mensuel'] as num?)?.toDouble();
 
-        _lockedFirstMonth = j['is_first_month'] == true;
+        // ✅ seul moment où on DÉBLOQUE
+        _lockedFirstMonth = j['quote_details'] != null;
 
-        final planStr = (j['plan'] ?? '').toString().toLowerCase();
-        _plan = (planStr == 'activite') ? PayPlan.activite : PayPlan.inscription;
+        if (_lockedFirstMonth) {
+          _type = PayType.mensuelle;
+        }
 
-        // pour activité, le type n’a aucun effet (mais on ne touche pas l’UI)
         _loading = false;
       });
+
     } catch (e) {
       setState(() {
-        _error = '$e';
+        _error = e.toString();
         _loading = false;
       });
     }
-  }
-
-  String _money(num? v) {
-    if (v == null) return '—';
-    final asDouble = v.toDouble();
-    final hasDecimals = (asDouble % 1) != 0;
-    return (hasDecimals ? asDouble.toStringAsFixed(3) : asDouble.toStringAsFixed(0)) + ' DT';
-  }
-
-  double? get _montantAffiche {
-    // Activité : on affiche exactement le montant du devis
-    if (_plan == PayPlan.activite) return _montantDu;
-    // 1er mois d’inscription : respecter le montant serveur (prorata)
-    if (_lockedFirstMonth) return _montantDu;
-
-    // Scolarité après 1er mois : mensuel/trimestriel
-    final mensuel = _mensuel ?? _montantDu;
-    if (mensuel == null) return null;
-    return _type == PayType.trimestrielle ? mensuel * 3 : mensuel;
   }
 
   Future<void> _confirm() async {
@@ -138,53 +113,146 @@ class _PaymentScreenState extends State<PaymentScreen> {
     setState(() => _submitting = true);
 
     try {
-      // ✅ ENVOIE AUSSI LES HEADERS + corps en JSON (conforme à ApiConfig.headers)
       final r = await http
           .post(
         Uri.parse(widget.confirmUrl),
         headers: ApiConfig.headers,
-        body: jsonEncode({'methode': 'en_ligne'}),
+        body: jsonEncode({
+          'methode': 'en_ligne',
+          // ⬇️ optionnel plus tard :
+          // 'type_paiement': _type.name,
+        }),
       )
           .timeout(ApiConfig.timeout);
 
-      if (r.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Paiement confirmé ✅')),
-        );
-        if (mounted) Navigator.pop(context);
-      } else if (r.statusCode == 410) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Lien expiré.')),
-        );
-      } else {
-        String msg = 'Échec : ${r.statusCode}';
-        try {
-          final jr = json.decode(r.body);
-          if (jr is Map && jr['message'] is String) {
-            msg = 'Échec ${r.statusCode} : ${jr['message']}';
-          }
-        } catch (_) {}
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      if (r.statusCode == 200 && mounted) {
+        Navigator.pop(context, true);
       }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur réseau : $e')),
-      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
+  // ===================== LOGIQUE MONTANT =====================
+
+  double? get _displayedAmount {
+    // 🔒 1er mois : le backend décide (montant_du)
+    if (_lockedFirstMonth) {
+      if (_montantDu != null && _montantDu! > 0) {
+        return _montantDu;
+      }
+      return _mensuel; // fallback sécurité
+    }
+
+    // 🔓 Pas 1er mois : choix autorisé
+    if (widget.allowPlanChoice && _mensuel != null) {
+      switch (_type) {
+        case PayType.mensuelle:
+          return _mensuel;
+
+        case PayType.trimestrielle:
+          return _mensuel! * 3;
+
+        case PayType.annuelle:
+          return _mensuel! * 12;
+      }
+    }
+
+    // 🧯 Fallback final
+    return _montantDu ?? _mensuel;
+  }
+
+
+
+  // ===================== UI HELPERS =====================
+
+  InputDecoration _decoration({String? hint, Widget? suffix}) {
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: AppColors.fieldFill,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.fieldBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.fieldBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.lavender, width: 1.5),
+      ),
+      suffixIcon: suffix,
+    );
+  }
+
+  String _money(num? v) => v == null ? '—' : '${v.toStringAsFixed(0)} DT';
+
+  // ===================== DATE PICKER =====================
+
+  Future<void> _pickExpiryWithCalendar(BuildContext context) async {
+    final now = DateTime.now();
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(
+        int.tryParse(_year ?? '') ?? now.year,
+        int.tryParse(_month ?? '') ?? now.month,
+        1,
+      ),
+      firstDate: DateTime(now.year, now.month),
+      lastDate: DateTime(now.year + 10, 12),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            dialogBackgroundColor: AppColors.pageBg,
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.lavender,
+              onPrimary: Colors.white,
+              onSurface: Colors.black,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null) {
+      setState(() {
+        _month = picked.month.toString().padLeft(2, '0');
+        _year = picked.year.toString();
+      });
+    }
+  }
+
+  // ===================== BUILD =====================
+
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final t = Theme.of(context).textTheme;
 
     return Scaffold(
+      backgroundColor: AppColors.pageBg,
       appBar: AppBar(
-        leading: const BackButton(),
-        title: const Text('Details de Paiement'),
-        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.chevron_left_rounded, size: 30, color: AppColors.pink),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        title: const Text(
+          'Détails de paiement',
+          style: TextStyle(fontWeight: FontWeight.w500, color: AppColors.pink),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded, color: Colors.black38),
+            onPressed: _loading ? null : _fetchQuote,
+          ),
+        ],
       ),
+
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -194,177 +262,92 @@ class _PaymentScreenState extends State<PaymentScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ---------- Plan ----------
-            Text('Plan', style: textTheme.titleMedium),
-            const SizedBox(height: 8),
-            AbsorbPointer(
-              absorbing: _lockedFirstMonth || _plan == PayPlan.activite,
-              child: Opacity(
-                opacity: (_lockedFirstMonth || _plan == PayPlan.activite) ? 0.6 : 1,
-                child: SegmentedButton<PayPlan>(
-                  segments: const [
-                    ButtonSegment(value: PayPlan.inscription, label: Text('Inscription')),
-                    ButtonSegment(value: PayPlan.activite,    label: Text('Activité')),
-                  ],
-                  selected: {_plan},
-                  onSelectionChanged: (s) => setState(() => _plan = s.first),
-                ),
+            Text('Montant à payer', style: t.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              _money(_displayedAmount),
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 18,
               ),
             ),
-            if (_lockedFirstMonth || _plan == PayPlan.activite)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Plan fixé par le lien',
-                  style: TextStyle(fontStyle: FontStyle.italic, fontSize: 12),
-                ),
-              ),
-            const SizedBox(height: 16),
 
-            // ---------- Type ----------
-            Text('Type', style: textTheme.titleMedium),
-            const SizedBox(height: 8),
-            if (_lockedFirstMonth)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).dividerColor),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Mensuelle'),
-                    Icon(Icons.lock, size: 18),
-                  ],
-                ),
-              )
-            else
-              AbsorbPointer(
-                absorbing: _plan == PayPlan.activite,
-                child: Opacity(
-                  opacity: _plan == PayPlan.activite ? 0.5 : 1,
-                  child: DropdownButtonFormField<PayType>(
-                    value: _type,
-                    items: const [
-                      DropdownMenuItem(value: PayType.mensuelle, child: Text('Mensuelle')),
-                      DropdownMenuItem(value: PayType.trimestrielle, child: Text('Trimestrielle')),
-                    ],
-                    onChanged: (v) => setState(() => _type = v ?? PayType.mensuelle),
-                    decoration: const InputDecoration(border: OutlineInputBorder()),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 16),
 
-            // ---------- Montant ----------
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Montant à payer'),
-                Text(
-                  _money(_montantAffiche),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // ---------- Méthodes visuelles ----------
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: Theme.of(context).dividerColor),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Row(
+            // 🔽 Choix mensuel / trimestriel (UNIQUEMENT inscription)
+            if (!_loading && widget.allowPlanChoice && !_lockedFirstMonth)...[
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  Text('Payment Method'),
-                  Spacer(),
-                  Icon(Icons.payment),
-                  SizedBox(width: 8),
-                  Icon(Icons.credit_card),
-                  SizedBox(width: 8),
-                  Icon(Icons.account_balance_wallet),
+                  ChoiceChip(
+                    label: const Text('Mensuel'),
+                    selected: _type == PayType.mensuelle,
+                    onSelected: (_) => setState(() => _type = PayType.mensuelle),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('Trimestriel'),
+                    selected: _type == PayType.trimestrielle,
+                    onSelected: (_) => setState(() => _type = PayType.trimestrielle),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('Annuel'),
+                    selected: _type == PayType.annuelle,
+                    onSelected: (_) => setState(() => _type = PayType.annuelle),
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
+            ],
 
-            // ---------- Champs fictifs ----------
-            const Text('Name on card'),
+
+
+
+            const SizedBox(height: 20),
+
+            Text('Name on card', style: t.bodyMedium),
             const SizedBox(height: 8),
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                hintText: 'John Doe',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
+            TextField(controller: _nameCtrl, decoration: _decoration(hint: 'John Doe')),
 
-            const Text('Card number'),
+            const SizedBox(height: 16),
+            Text('Card number', style: t.bodyMedium),
             const SizedBox(height: 8),
             TextField(
               controller: _cardCtrl,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                hintText: '0000 0000 0000 0000',
-                border: OutlineInputBorder(),
+              decoration: _decoration(hint: '0000 0000 0000 0000'),
+            ),
+
+            const SizedBox(height: 16),
+            Text('Card expiration', style: t.bodyMedium),
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () => _pickExpiryWithCalendar(context),
+              child: InputDecorator(
+                decoration: _decoration(suffix: const Icon(Icons.calendar_today)),
+                child: Text(
+                  (_month != null && _year != null) ? '$_month / $_year' : 'MM / YYYY',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
             ),
-            const SizedBox(height: 16),
 
-            const Text('Card expiration'),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    value: _month,
-                    decoration: const InputDecoration(
-                        border: OutlineInputBorder(), hintText: 'Month'),
-                    items: List.generate(12, (i) {
-                      final m = (i + 1).toString().padLeft(2, '0');
-                      return DropdownMenuItem(value: m, child: Text(m));
-                    }),
-                    onChanged: (v) => setState(() => _month = v),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    value: _year,
-                    decoration: const InputDecoration(
-                        border: OutlineInputBorder(), hintText: 'Year'),
-                    items: List.generate(12, (i) {
-                      final y = (DateTime.now().year + i).toString();
-                      return DropdownMenuItem(value: y, child: Text(y));
-                    }),
-                    onChanged: (v) => setState(() => _year = v),
-                  ),
-                ),
-              ],
-            ),
             const SizedBox(height: 16),
-
-            const Text('Card security Code'),
+            Text('Card security code', style: t.bodyMedium),
             const SizedBox(height: 8),
             TextField(
               controller: _cvvCtrl,
-              keyboardType: TextInputType.number,
               maxLength: 4,
-              decoration: const InputDecoration(
-                counterText: '',
-                border: OutlineInputBorder(),
-                suffixIcon: Icon(Icons.help_outline),
-              ),
+              keyboardType: TextInputType.number,
+              decoration: _decoration(suffix: const Icon(Icons.help_outline)),
             ),
-            const SizedBox(height: 20),
 
-            // ---------- Confirmer ----------
+            const SizedBox(height: 24),
             FilledButton(
               onPressed: _submitting ? null : _confirm,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.lavender,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
               child: Text(_submitting ? 'Traitement…' : 'Confirmer'),
             ),
           ],

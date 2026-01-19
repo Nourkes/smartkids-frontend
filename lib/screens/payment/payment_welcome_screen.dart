@@ -102,12 +102,16 @@ class _PaymentWelcomeScreenState extends State<PaymentWelcomeScreen> {
           const SizedBox(height: 24),
           FilledButton(
             onPressed: () {
-              Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => PaymentScreen(
-                  quoteUrl: widget.quoteUrl,
-                  confirmUrl: widget.confirmUrl,
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => PaymentScreen(
+                    quoteUrl: widget.quoteUrl,
+                    confirmUrl: widget.confirmUrl,
+                    allowPlanChoice: true, // ✅ UNIQUEMENT ici
+                  ),
                 ),
-              ));
+              );
+
             },
             child: const Text('Continuer vers le paiement'),
           ),

@@ -12,10 +12,13 @@ import '../services/activites_api.dart';        // <-- NOUVEL import (toutes les
 import '../models/educateur.dart';
 import '../models/activite.dart';
 import '../config/api_config.dart';
+import '../theme/app_colors.dart';
+import '../utils/ui_snackbar.dart';
 
 const _violet = Color(0xFFA19AD3);
 
 class EventCreatePage extends StatefulWidget {
+
   const EventCreatePage({super.key, this.activiteId});
   static const route = '/events/create';
   final int? activiteId;
@@ -62,13 +65,9 @@ class _EventCreatePageState extends State<EventCreatePage> {
     final t = context.read<AuthService>().token;
     if (t != null) ApiConfig.setToken(t);
 
-    _loadTypes();
-    _loadEducateurs();
-
-    if (widget.activiteId != null) {
-      _loadExisting(widget.activiteId!);
-    }
+    _init(); // ⬅️ IMPORTANT
   }
+
 
   @override
   void dispose() {
@@ -83,6 +82,14 @@ class _EventCreatePageState extends State<EventCreatePage> {
   }
 
   /* ========================= LOADERS ========================= */
+  Future<void> _init() async {
+    await _loadTypes();        // ⬅️ 1️⃣ d'abord les types
+    await _loadEducateurs();  // ⬅️ 2️⃣ puis éducateurs
+
+    if (widget.activiteId != null) {
+      await _loadExisting(widget.activiteId!); // ⬅️ 3️⃣ enfin l’activité
+    }
+  }
 
   Future<void> _loadExisting(int id) async {
     try {
@@ -125,14 +132,25 @@ class _EventCreatePageState extends State<EventCreatePage> {
       _typesLoading = true;
       _typesError = null;
     });
+
     try {
-      final list = await ActivitesApi.types();        // <-- ActivitesApi.types
+      final list = await ActivitesApi.types();
       if (!mounted) return;
+
       setState(() {
         _types = list..sort();
         _typesLoading = false;
-        if (_type != null && !_types.contains(_type)) _type = null;
-        _type ??= _types.isNotEmpty ? _types.first : null;
+
+        // 🔒 sécurité : garder le type existant
+        if (_type != null && !_types.contains(_type)) {
+          _types.add(_type!);
+          _types.sort();
+        }
+
+        // valeur par défaut UNIQUEMENT en création
+        if (widget.activiteId == null) {
+          _type ??= _types.isNotEmpty ? _types.first : null;
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -142,6 +160,7 @@ class _EventCreatePageState extends State<EventCreatePage> {
       });
     }
   }
+
 
   Future<void> _loadEducateurs() async {
     setState(() => _edusLoading = true);
@@ -285,14 +304,20 @@ class _EventCreatePageState extends State<EventCreatePage> {
     final res = await showModalBottomSheet<List<int>>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (_) => _EducateurMultiSheet(
-        all: _educateurs,
-        initialSelected: _selectedEduIds,
-      ),
+      backgroundColor: Colors.transparent,
+      builder: (_) {
+        return FractionallySizedBox(
+          heightFactor: 0.6,
+          alignment: Alignment.bottomCenter,
+          child: _EducateurMultiSheet(
+            all: _educateurs,
+            initialSelected: _selectedEduIds,
+          ),
+        );
+      },
     );
+
+
     if (res != null) setState(() => _selectedEduIds = res);
   }
 
@@ -346,37 +371,62 @@ class _EventCreatePageState extends State<EventCreatePage> {
     setState(() => _submitting = true);
     try {
       if (widget.activiteId == null) {
-        // CRÉATION
-        await ActivitesApi.create(                     // <-- ActivitesApi.create
+        // ✅ CRÉATION
+        await ActivitesApi.create(
           payload,
           image: _banner != null ? File(_banner!.path) : null,
         );
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Activité créée avec succès.')),
+
+        showAppSnackBar(
+          context,
+          message: 'Activité créée avec succès',
+          color: AppColors.mint,
+          icon: Icons.check_circle_rounded,
         );
       } else {
-        // MISE À JOUR
-        await ActivitesApi.update(                     // <-- ActivitesApi.update
+        // ✏️ MISE À JOUR
+        await ActivitesApi.update(
           widget.activiteId!,
           payload,
           image: _banner != null ? File(_banner!.path) : null,
         );
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Activité mise à jour.')),
+
+        showAppSnackBar(
+          context,
+          message: 'Activité mise à jour',
+          color: AppColors.lavender,
+          icon: Icons.edit_rounded,
         );
       }
+
       Navigator.of(context).maybePop(true);
+
     } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+
+      showAppSnackBar(
+        context,
+        message: e.toString(),
+        color: Colors.redAccent,
+        icon: Icons.error_rounded,
+      );
+
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
+
+      showAppSnackBar(
+        context,
+        message: 'Erreur : $e',
+        color: Colors.redAccent,
+        icon: Icons.error_outline_rounded,
+      );
+
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+
   }
 
   /* ========================= UI ========================= */
@@ -387,22 +437,40 @@ class _EventCreatePageState extends State<EventCreatePage> {
     final isEdit = widget.activiteId != null;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F8),
-      appBar: AppBar(
-        title: Text(
-          isEdit ? 'Modifier une activité' : 'Créer une activité',
-          style: GoogleFonts.poppins(fontSize: 20, fontWeight: FontWeight.w500, color: Colors.black),
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: Colors.black,
-      ),
+      backgroundColor: const Color(0xFFFFFFFF),
+
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(
+                      Icons.chevron_left_rounded,
+                      size: 30,
+                      color: AppColors.pink,
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+
+                  const SizedBox(width: 4),
+
+                  Text(
+                    isEdit ? 'Modifier Activité' : 'Ajouter Activité',
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.pink,
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 8),
+
               Text(
                 isEdit
                     ? 'Mettez à jour les informations de votre activité ci-dessous.'
@@ -438,100 +506,122 @@ class _EventCreatePageState extends State<EventCreatePage> {
                       const SizedBox(height: 15),
 
                       // TYPE
+                      // TYPE
                       _FieldShell(
-                        child: _types.isNotEmpty
-                            ? DropdownButtonFormField<String>(
+                        child: DropdownButtonFormField<String>(
                           value: _type,
+                          isExpanded: true,
                           decoration: _input('Type').copyWith(
+                            prefixIcon: const Icon(Icons.category_outlined, color: _violet),
                             suffixIcon: _typesLoading
                                 ? const Padding(
                               padding: EdgeInsets.only(right: 12),
                               child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2)),
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
                             )
-                                : IconButton(
-                              tooltip: 'Rafraîchir les types',
-                              icon: const Icon(Icons.refresh),
-                              onPressed: _loadTypes,
-                            ),
-                            helperText: _typesError == null ? null : 'Erreur: $_typesError',
+                                : const Icon(Icons.keyboard_arrow_down_rounded),
+                            helperText: _typesError,
                             helperStyle: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
                           ),
-                          items: _types.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                          items: _types.map((t) {
+                            return DropdownMenuItem(
+                              value: t,
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.circle, size: 8, color: _violet),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    t,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
                           onChanged: _typesLoading ? null : (v) => setState(() => _type = v),
                           validator: (v) => (v == null || v.isEmpty) ? 'Sélectionne un type' : null,
-                        )
-                            : TextFormField(
-                          initialValue: _type,
-                          decoration: _input('Type (saisir)').copyWith(
-                            suffixIcon: IconButton(
-                              icon: const Icon(Icons.refresh),
-                              tooltip: 'Recharger la liste',
-                              onPressed: _loadTypes,
-                            ),
-                          ),
-                          onChanged: (v) => _type = v.trim(),
-                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Saisis un type' : null,
+                          dropdownColor: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
+
+
+
                       const SizedBox(height: 15),
 
                       // ÉDUCATEURS multi-sélection
                       _FieldShell(
                         child: InkWell(
                           onTap: _chooseEducateurs,
+                          borderRadius: BorderRadius.circular(12),
                           child: InputDecorator(
-                            decoration: _input('Add supervisors').copyWith(
+                            decoration: _input('Supervisors').copyWith(
+                              prefixIcon: const Icon(Icons.people_alt_rounded, color: _violet),
                               suffixIcon: _edusLoading
                                   ? const Padding(
                                 padding: EdgeInsets.only(right: 12),
                                 child: SizedBox(
-                                    width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
                               )
-                                  : const Icon(Icons.expand_more),
+                                  : const Icon(Icons.keyboard_arrow_down_rounded),
                             ),
                             child: _selectedEduIds.isEmpty
-                                ? Text('Add supervisors',
-                                style: GoogleFonts.poppins(fontSize: 14, color: Colors.black38))
+                                ? Text(
+                              'Select supervisors',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                color: Colors.black38,
+                              ),
+                            )
                                 : Wrap(
-                              spacing: 6,
-                              runSpacing: -6,
-                              children: () {
-                                final chosen =
-                                _educateurs.where((e) => _selectedEduIds.contains(e.id)).toList();
-                                final chips = <Widget>[];
-                                for (final e in chosen.take(3)) {
-                                  chips.add(Chip(
-                                    label: Text(
-                                      '${e.prenom ?? ''} ${e.nom ?? ''}'.trim(),
-                                      style: GoogleFonts.poppins(fontSize: 12),
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: _educateurs
+                                  .where((e) => _selectedEduIds.contains(e.id))
+                                  .map((e) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _violet.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.person_rounded,
+                                      size: 16,
+                                      color: _violet,
                                     ),
-                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(999),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      e.displayName,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
-                                  ));
-                                }
-                                if (chosen.length > 3) {
-                                  chips.add(Chip(
-                                    label: Text('+${chosen.length - 3}',
-                                        style: GoogleFonts.poppins(fontSize: 12)),
-                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                  ));
-                                }
-                                return chips;
-                              }(),
+
+                                  ],
+                                ),
+                              ))
+                                  .toList(),
                             ),
                           ),
                         ),
                       ),
+
                       const SizedBox(height: 15),
 
                       // DATE
@@ -747,7 +837,7 @@ class _UploadBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFFF0F0F2),
+            color: AppColors.pageBg, // ✅ background blanc
             borderRadius: BorderRadius.circular(16),
           ),
           child: Center(
@@ -835,12 +925,22 @@ class _EducateurMultiSheetState extends State<_EducateurMultiSheet> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
+        top: false,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.pageBg, // ✅ BLANC
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(24),
+            ),
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottomInset),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ⬇️ le reste de TON code inchangé
+
+                const SizedBox(height: 8),
             Container(
               width: 44,
               height: 4,
@@ -863,55 +963,136 @@ class _EducateurMultiSheetState extends State<_EducateurMultiSheet> {
             ),
             const SizedBox(height: 8),
             Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8),
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: _filtered.length,
                 itemBuilder: (_, i) {
                   final e = _filtered[i];
                   final selected = _selected.contains(e.id);
-                  return ListTile(
+
+                  final name = e.displayName;
+                  final letter = name.isNotEmpty ? name[0].toUpperCase() : '?';
+
+                  return InkWell(
                     onTap: () {
                       setState(() {
-                        if (selected) {
-                          _selected.remove(e.id);
-                        } else {
-                          _selected.add(e.id);
-                        }
+                        selected ? _selected.remove(e.id) : _selected.add(e.id);
                       });
                     },
-                    leading: Checkbox(
-                      value: selected,
-                      onChanged: (v) {
-                        setState(() {
-                          if (v == true) {
-                            _selected.add(e.id);
-                          } else {
-                            _selected.remove(e.id);
-                          }
-                        });
-                      },
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: AppColors.shadow,
+                            blurRadius: 8,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          // 🟢 CERCLE + LETTRE (mint)
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: AppColors.mint.withOpacity(0.18),
+                            child: Text(
+                              letter,
+                              style: GoogleFonts.poppins(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.mint,
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(width: 14),
+
+                          // 👤 NOM
+                          Expanded(
+                            child: Text(
+                              name,
+                              style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.black87,
+                              ),
+                            ),
+                          ),
+
+                          // ✅ CHECK MINT
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selected ? AppColors.mint : Colors.transparent,
+                              border: Border.all(
+                                color: selected ? AppColors.mint : Colors.black26,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: selected
+                                ? const Icon(
+                              Icons.check,
+                              size: 14,
+                              color: Colors.white,
+                            )
+                                : null,
+                          ),
+                        ],
+                      ),
                     ),
-                    title: Text(e.displayName, style: GoogleFonts.poppins()),                  );
+                  );
                 },
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemCount: _filtered.length,
               ),
             ),
+
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
               child: Row(
                 children: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+                  // ❌ ANNULER (pink)
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.pink,
+                      textStyle: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Annuler'),
+                  ),
+
                   const Spacer(),
+
+                  // ✅ VALIDER (mint)
                   ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: _violet, foregroundColor: Colors.white),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.mint,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      textStyle: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     onPressed: () => Navigator.pop(context, _selected.toList()),
                     child: const Text('Valider'),
                   ),
                 ],
               ),
             ),
+
           ],
+            ),
         ),
       ),
     );

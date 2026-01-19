@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../models/educateur.dart';
 import '../services/api_service.dart';
+import '../theme/app_colors.dart';
 
 class TeacherFormPage extends StatefulWidget {
   const TeacherFormPage({super.key, this.initial});
@@ -25,6 +26,7 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
   final _diplomeCtrl = TextEditingController();
   final _salaireCtrl = TextEditingController();
   final _dateCtrl = TextEditingController(); // ✅ dédié à l’affichage de la date
+  final _phoneCtrl = TextEditingController();
 
   DateTime? _dateEmbauche;
   bool _saving = false;
@@ -44,13 +46,61 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
       _salaireCtrl.text = e.salaire?.toString() ?? '';
       _dateEmbauche = e.dateEmbauche;
       _dateCtrl.text = _fmt(_dateEmbauche);
+      _phoneCtrl.text = widget.initial!.telephone ?? ''; // ✅ IMPORTANT
+
     }
   }
+  InputDecoration _input(String label, {String? hint, Widget? suffix}) =>
+      InputDecoration(
+        labelText: label,
+
+        // 🏷️ LABEL
+        labelStyle: GoogleFonts.poppins(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: Colors.black,
+        ),
+
+        floatingLabelStyle: GoogleFonts.poppins(
+          fontSize: 17,
+          fontWeight: FontWeight.w500,
+          color: Colors.black,
+        ),
+
+        hintText: hint,
+        filled: true,
+        fillColor: Colors.white,
+
+        contentPadding:
+        const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+
+        // ⬜️ BORDER NORMAL
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(
+            color: Colors.black.withOpacity(0.15),
+            width: 1,
+          ),
+        ),
+
+        // 🎯 BORDER FOCUS
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(
+            color: Color(0xFFA19AD3), // violet
+            width: 1.4,
+          ),
+        ),
+
+        suffixIcon: suffix,
+      );
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
+    _phoneCtrl.dispose(); // ✅ AJOUT
+
     _diplomeCtrl.dispose();
     _salaireCtrl.dispose();
     _dateCtrl.dispose();
@@ -83,6 +133,8 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
     final body = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
       'email': _emailCtrl.text.trim(),
+      'telephone': _phoneCtrl.text.trim(), // ✅ AJOUT
+
       'diplome': _diplomeCtrl.text.trim().isEmpty ? null : _diplomeCtrl.text.trim(),
       'date_embauche': _dateEmbauche == null ? null : _fmt(_dateEmbauche),
       'salaire': _salaireCtrl.text.trim().isEmpty
@@ -126,56 +178,32 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isEdit ? 'Modifier éducateur' : 'Nouvel éducateur'),
         backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-        elevation: 0.5,
-        actions: [
-          if (_isEdit)
-            IconButton(
-              tooltip: 'Supprimer',
-              icon: const Icon(Icons.delete_outline, color: Colors.red),
-              onPressed: _saving
-                  ? null
-                  : () async {
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (_) => AlertDialog(
-                    title: const Text('Confirmer'),
-                    content: const Text('Supprimer cet éducateur ?'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Annuler'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Supprimer'),
-                      ),
-                    ],
-                  ),
-                );
-                if (ok == true) {
-                  try {
-                    await ApiService.deleteEducateur(widget.initial!.id);
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Éducateur supprimé')),
-                    );
-                    // ✅ pop au frame suivant
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) Navigator.of(context).pop(true);
-                    });
-                  } on ApiException catch (e) {
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(e.toString())));
-                  }
-                }
-              },
-            ),
-        ],
+        elevation: 0,
+        centerTitle: true,
+
+        // ⬅️ CHEVRON
+        leading: IconButton(
+          icon: const Icon(
+            Icons.chevron_left_rounded,
+            size: 30,
+            color: AppColors.pink,
+          ),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+
+        // 🟣 TITRE EXACTEMENT COMME ADMIN
+        title: Text(
+          _isEdit ? 'Modifier éducateur' : 'Nouvel éducateur',
+          style: GoogleFonts.outfit(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            color: AppColors.pink,
+          ),
+        ),
       ),
+
+
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
@@ -183,64 +211,77 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
             key: _formKey,
             child: Column(
               children: [
-                if (_isEdit)
+
                   _Field(
-                    label: 'ID',
                     child: TextFormField(
-                      initialValue: widget.initial!.id.toString(),
-                      readOnly: true,
-                      decoration: _decoration(),
+                      controller: _nameCtrl,
+                      decoration: _input('Nom complet'),
+                      validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'Nom requis' : null,
                     ),
                   ),
+
+
                 _Field(
-                  label: 'Name',
-                  child: TextFormField(
-                    controller: _nameCtrl,
-                    decoration: _decoration(hint: 'Nom complet'),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Nom requis' : null,
-                  ),
-                ),
-                _Field(
-                  label: 'Email',
                   child: TextFormField(
                     controller: _emailCtrl,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: _decoration(hint: 'email@exemple.com'),
+                    decoration: _input('Email', hint: 'email@exemple.com'),
                     validator: (v) {
                       final s = v?.trim() ?? '';
                       if (s.isEmpty) return 'Email requis';
-                      final ok = RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(s);
-                      return ok ? null : 'Email invalide';
+                      return RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(s)
+                          ? null
+                          : 'Email invalide';
                     },
                   ),
                 ),
                 _Field(
-                  label: 'Diplôme',
                   child: TextFormField(
-                    controller: _diplomeCtrl,
-                    decoration: _decoration(hint: 'ex: Licence ...'),
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: _input(
+                      'Téléphone',
+                      hint: 'Ex: 78945612',
+                      suffix: const Icon(Icons.phone_outlined),
+                    ),
+                    validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Téléphone requis' : null,
                   ),
                 ),
+
+
                 _Field(
-                  label: 'Date d\'embauche',
+                  child: TextFormField(
+                    controller: _diplomeCtrl,
+                    decoration: _input('Diplôme', hint: 'Licence, Master…'),
+                  ),
+                ),
+
+                _Field(
                   child: InkWell(
                     onTap: _pickDate,
                     child: IgnorePointer(
                       child: TextFormField(
-                        controller: _dateCtrl, // ✅ plus propre
-                        decoration: _decoration(hint: 'YYYY-MM-DD')
-                            .copyWith(suffixIcon: const Icon(Icons.calendar_today)),
-                        validator: (_) => _dateEmbauche == null ? 'Choisir une date' : null,
+                        controller: _dateCtrl,
+                        decoration: _input(
+                          'Date d’embauche',
+                          hint: 'YYYY-MM-DD',
+                          suffix: const Icon(Icons.calendar_today),
+                        ),
+                        validator: (_) =>
+                        _dateEmbauche == null ? 'Choisir une date' : null,
                       ),
                     ),
                   ),
                 ),
+
                 _Field(
-                  label: 'Salaire (DT)',
                   child: TextFormField(
                     controller: _salaireCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: _decoration(hint: 'ex: 1200'),
+                    keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _input('Salaire (DT)', hint: 'ex: 1200'),
                     validator: (v) {
                       if (v == null || v.trim().isEmpty) return null;
                       return double.tryParse(v.replaceAll(',', '.')) == null
@@ -249,6 +290,7 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
                     },
                   ),
                 ),
+
                 const SizedBox(height: 18),
                 SizedBox(
                   width: double.infinity,
@@ -283,22 +325,15 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
 }
 
 class _Field extends StatelessWidget {
-  const _Field({required this.label, required this.child});
-  final String label;
+  const _Field({required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: GoogleFonts.poppins(fontSize: 13, color: Colors.black54)),
-          const SizedBox(height: 6),
-          child,
-        ],
-      ),
+      padding: const EdgeInsets.only(bottom: 22), // ⬅️ AVANT 14
+      child: child,
     );
   }
 }
+

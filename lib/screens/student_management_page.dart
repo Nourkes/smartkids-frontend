@@ -9,6 +9,9 @@ import 'package:smartkids_clean/screens/FormulaireInscriptionPage.dart';
 import 'package:smartkids_clean/models/enfant.dart';
 import 'package:smartkids_clean/services/api_service.dart';
 
+import '../theme/app_colors.dart';
+import 'package:smartkids_clean/models/parent_model.dart';
+
 class StudentManagementPage extends StatefulWidget {
   const StudentManagementPage({super.key});
   static const route = '/admin/students';
@@ -22,6 +25,7 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
   static const kPurple = Color(0xFFA19AD3);
   static const kPink   = Color(0xFFFF8383);
   static const kGrey   = Color(0xFFE1E1E1);
+  final Map<int, ParentModel> _parentsById = {};
 
   // Données back
   final List<Enfant> _rows = [];
@@ -71,13 +75,33 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
         withParents: true, // Pour récupérer les données des parents
         withClasse: true,  // Pour récupérer les données des classes
       );
+      final Set<int> parentIds = {};
+
+      for (final e in res.data) {
+        if (e.parents != null) {
+          for (final p in e.parents!) {
+            parentIds.add(p.id);
+          }
+        }
+      }
+
+      for (final pid in parentIds) {
+        if (!_parentsById.containsKey(pid)) {
+          try {
+            _parentsById[pid] = await ApiService.getParent(pid);
+          } catch (_) {}
+        }
+      }
 
       setState(() {
-        _rows..clear()..addAll(res.data);
+        _rows
+          ..clear()
+          ..addAll(res.data);
         _page = res.currentPage;
         _lastPage = res.lastPage;
         _selectedIds.clear();
       });
+
     } catch (e) {
       setState(() => _error = e.toString());
       ScaffoldMessenger.of(context).showSnackBar(
@@ -120,6 +144,14 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
     final yy = d.year.toString().padLeft(4, '0');
     return '$dd-$mm-$yy';
   }
+  Future<ParentModel?> _loadParent(int? parentId) async {
+    if (parentId == null) return null;
+    try {
+      return await ApiService.getParent(parentId);
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -133,17 +165,50 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
           children: [
             // ─── Title bar
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Row(
-                children: [
-                  IconButton(onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_ios_new_rounded)),
-                  Text('Student Management',
-                      style: GoogleFonts.poppins(fontSize: 20, fontWeight: FontWeight.w700, color: kPurple)),
-                  const Spacer(),
-                  if (_loading) const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                ],
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+              child: SizedBox(
+                height: 48,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // ⬅️ CHEVRON (GAUCHE)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        onPressed: () => Navigator.maybePop(context),
+                        icon: const Icon(
+                          Icons.chevron_left_rounded,
+                          size: 30,
+                          color: AppColors.pink,
+                        ),
+                      ),
+                    ),
+
+                    // 🟣 TITRE CENTRÉ (COMME AdminTopBar)
+                    Text(
+                      'Gestion des Enfant',
+                      style: GoogleFonts.outfit(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.pink,
+                      ),
+                    ),
+
+                    // ⏳ LOADING À DROITE (OPTIONNEL)
+                    if (_loading)
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
+
 
             // ─── Search + tools
             Padding(
@@ -167,21 +232,7 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  _ToolChip(
-                    label: 'Filtrer',
-                    icon: Icons.tune_rounded,
-                    onTap: () => ScaffoldMessenger.of(context)
-                        .showSnackBar(const SnackBar(content: Text('Filtre à implémenter selon tes critères'))),
-                  ),
-                  const SizedBox(width: 8),
-                  _ToolChip(
-                    label: 'Ajouter',
-                    icon: Icons.add_rounded,
-                    onTap: () async {
-                      await Navigator.of(context).pushNamed(FormulaireInscriptionPage.route);
-                      _fetch(page: 1); // recharger après ajout
-                    },
-                  ),
+
                 ],
               ),
             ),
@@ -216,48 +267,74 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
                             dataTextStyle: cellText,
                             columns: const [
                               DataColumn(label: SizedBox(width: 28)),
-                              DataColumn(label: Text('Student Name')),
-                              DataColumn(label: Text('ID')),
-                              DataColumn(label: Text('Class')),
+                              DataColumn(label: Text('Nom de l’enfant')),
+                              DataColumn(label: Text('Classe')),
                               DataColumn(label: Text('Sexe')),
-                              DataColumn(label: Text('Birth date')),
-                              DataColumn(label: Text('Parent ID')),
-                              DataColumn(label: Text('Allergie')),
+                              DataColumn(label: Text('Date de naissance')),
+                              DataColumn(label: Text('Parent')),
+                              DataColumn(label: Text('Allergies')),
                               DataColumn(label: Text('Remarque médicale')),
-                              DataColumn(label: Text('Action')),
+                              DataColumn(
+                                label: SizedBox(
+                                  width: 120,
+                                  child: Text(
+                                    'Contact d’urgence',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              DataColumn(
+                                label: SizedBox(
+                                  width: 130,
+                                  child: Text(
+                                    'Téléphone urgence',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+
+                              DataColumn(label: Text('Actions')),
                             ],
+
                             rows: _rows.map((e) {
                               final isSelected = e.id != null && _selectedIds.contains(e.id);
-                              final parentId = (e.parents != null && e.parents!.isNotEmpty)
-                                  ? e.parents!.first.id.toString()
-                                  : '—';
-                              final className = e.classe?.niveau ?? (e.classeId?.toString() ?? '—');
-                              final sex = (e.sexe == 'garçon') ? 'Garçon' : (e.sexe == 'fille' ? 'Fille' : e.sexe);
+
+                              final parent = e.parents?.isNotEmpty == true ? e.parents!.first : null;
+                              final parentFull =
+                              (parent?.id != null) ? _parentsById[parent!.id!] : null;
+
+                              final parentName = parent?.nomComplet ?? '—';
+                              final className = e.classe?.niveau ?? '—';
+
+                              final sex = (e.sexe == 'garçon')
+                                  ? 'Garçon'
+                                  : (e.sexe == 'fille' ? 'Fille' : e.sexe ?? '—');
 
                               return DataRow(
-                                selected: isSelected,
-                                onSelectChanged: (v) {
-                                  if (e.id == null) return;
-                                  setState(() {
-                                    v == true ? _selectedIds.add(e.id!) : _selectedIds.remove(e.id);
-                                  });
-                                },
                                 cells: [
                                   DataCell(_TinyCheckbox(
                                     value: isSelected,
                                     onChanged: (v) {
                                       if (e.id == null) return;
-                                      setState(() { v ? _selectedIds.add(e.id!) : _selectedIds.remove(e.id); });
+                                      setState(() {
+                                        v ? _selectedIds.add(e.id!) : _selectedIds.remove(e.id);
+                                      });
                                     },
                                   )),
                                   DataCell(Text('${e.prenom} ${e.nom}')),
-                                  DataCell(Text(e.id?.toString() ?? '—')),
                                   DataCell(Text(className)),
                                   DataCell(Text(sex)),
                                   DataCell(Text(_fmt(e.dateNaissance))),
-                                  DataCell(Text(parentId)),
+                                  DataCell(Text(parentName)),
                                   DataCell(Text(e.allergies ?? '—')),
                                   DataCell(Text(e.remarquesMedicales ?? '—')),
+                                  DataCell(Text(e.contactUrgenceNom ?? '—')),
+                                  DataCell(Text(e.contactUrgenceTelephone ?? '—')),
+
                                   DataCell(Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -267,20 +344,14 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
                                           final updated = await Navigator.push<Enfant>(
                                             context,
                                             MaterialPageRoute(
-                                              builder: (_) => FormulaireInscriptionPage(enfant: e), // <-- ICI
+                                              builder: (_) => FormulaireInscriptionPage(enfant: e),
                                             ),
-                                          ); // <-- virgule + parenthèses OK
-
+                                          );
                                           if (updated != null) {
-                                            // soit re-fetch :
                                             await _fetch(page: _page);
-
-                                            // ou mise à jour locale :
-                                            // setState(() => _items[index] = updated);
                                           }
                                         },
                                       ),
-
                                       IconButton(
                                         tooltip: 'Supprimer',
                                         icon: const Icon(Icons.delete_outline, color: kPink),
@@ -291,6 +362,8 @@ class _StudentManagementPageState extends State<StudentManagementPage> {
                                 ],
                               );
                             }).toList(),
+
+
                           ),
                         ),
                       ),

@@ -10,6 +10,7 @@ import '../services/auth_service.dart';
 
 // 👇 ajoute l'import Chat
 import '../screens/chat/chat_rooms_page.dart';
+import '../theme/app_colors.dart';
 
 class EduSideDrawer extends StatelessWidget {
   const EduSideDrawer({super.key, this.userName});
@@ -97,7 +98,7 @@ class EduSideDrawer extends StatelessWidget {
                 // si tu as une bottom-sheet à ouvrir, fais-le ici
               }),
 
-              _item(context, Icons.event_note_outlined, 'Planning (année)', () {
+              _item(context, Icons.event_note_outlined, 'Emploi Annuel', () {
                 Navigator.pop(context);
                 Navigator.pushReplacementNamed(context, EducateurEmploiAnneePage.route);
               }),
@@ -137,8 +138,14 @@ class EduSideDrawer extends StatelessWidget {
                         context, '/login', (_) => false);
                   }
                 },
-                icon: const Icon(Icons.logout, color: _txt),
-                label: Text('Sign out', style: _itemStyle),
+                icon: const Icon(Icons.logout, color: AppColors.yellow),
+                label:Text(
+                  'Sign out',
+                  style: _itemStyle.copyWith(
+                    color: AppColors.yellow,
+                  ),
+                )
+
               ),
             ],
           ),

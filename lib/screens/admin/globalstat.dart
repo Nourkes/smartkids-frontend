@@ -5,6 +5,14 @@ import '../../widgets/activities_calendar.dart';
 import '../../services/api_client.dart';
 import '../../services/global_stats_service.dart';
 import '../../services/payment_stats_service.dart';
+import '../../widgets/admin_top_bar.dart';
+const Color kLavender = Color(0xFFA19AD3);
+const Color kLavenderBg = Color(0xFFF1EEFB);
+const Color kCardBg = Colors.white;
+const Color kShadow = Color(0x12000000);
+const Color kPink = Color(0xFFFF8383);        // 🎯 couleur principale
+const Color kPinkBg = Color(0xFFFFE5E5);
+const Color kMint = Color(0xFFA1D6CB);
 
 class GlobalStatPage extends StatefulWidget {
   const GlobalStatPage({super.key});
@@ -61,12 +69,15 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard — Statistiques globales')),
+      appBar: const AdminTopBar(
+        title: 'Statistiques Globale',
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: ListView(
           children: [
-            // ---------- KPIs ----------
+
+            // ================= KPIs =================
             FutureBuilder<GlobalBasicStats>(
               future: _futureGlobal,
               builder: (context, snap) {
@@ -79,7 +90,8 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
                 if (snap.hasError) {
                   return _Error(
                     message: 'Erreur KPI: ${snap.error}',
-                    onRetry: () => setState(() => _futureGlobal = _globalSvc.fetchBasic()),
+                    onRetry: () =>
+                        setState(() => _futureGlobal = _globalSvc.fetchBasic()),
                   );
                 }
                 final s = snap.data!;
@@ -87,43 +99,124 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
                   children: [
                     Expanded(
                       child: _verticalKpi(
-                        title: 'Total Students',
+                        title: 'Total élèves',
                         value: s.studentsTotal.toString(),
-                        color: const Color(0xFFFFC1E3),
+                        color: kPink, // 🩷
                         icon: Icons.school_outlined,
                       ),
                     ),
                     const SizedBox(width: 12),
+
                     Expanded(
                       child: _verticalKpi(
-                        title: 'Total Teachers',
+                        title: 'Total enseignants',
                         value: s.teachersTotal.toString(),
-                        color: const Color(0xFFD7E1FF),
+                        color: kLavender, // 💜
                         icon: Icons.person_outline,
                       ),
                     ),
                     const SizedBox(width: 12),
+
                     Expanded(
                       child: _verticalKpi(
-                        title: 'Total Classes',
+                        title: 'Total classes',
                         value: s.classesTotal.toString(),
-                        color: const Color(0xFFFFE29A),
+                        color: const Color(0xFFA1D6CB), // 🌿 mint
                         icon: Icons.check_box_outlined,
                       ),
                     ),
                   ],
                 );
+
+
+
               },
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
 
-            // ---------- Switch Mensuel/Annuel + année ----------
+            // ================= CALENDAR =================
+            ActivitiesCalendar(
+              fetchMonth: (int year, int month) async {
+                final dynamic res = await _api.getJson(
+                  '/admin/activites',
+                  query: {'page': '1', 'per_page': '500'},
+                );
+
+                List<dynamic> rawList = [];
+                if (res is List) {
+                  rawList = res;
+                } else if (res is Map<String, dynamic>) {
+                  final d = res['data'];
+                  if (d is List) rawList = d;
+                  if (d is Map && d['data'] is List) rawList = d['data'];
+                }
+
+                final Map<String, dynamic> days = {};
+
+                for (final e in rawList) {
+                  if (e is! Map) continue;
+                  final String? rawDate =
+                  (e['date_activite'] ?? e['date'])?.toString();
+                  if (rawDate == null) continue;
+
+                  DateTime? d;
+                  try {
+                    d = DateTime.parse(rawDate.substring(0, 10));
+                  } catch (_) {}
+                  if (d == null || d.year != year || d.month != month) continue;
+
+                  final key =
+                      '${d.year.toString().padLeft(4, '0')}-'
+                      '${d.month.toString().padLeft(2, '0')}-'
+                      '${d.day.toString().padLeft(2, '0')}';
+
+                  days.putIfAbsent(key, () => {
+                    'total': 0,
+                    'by_type': <String, int>{},
+                    'items': <Map<String, dynamic>>[],
+                  });
+
+                  final entry = days[key];
+                  entry['total']++;
+
+                  final type = (e['type'] ?? 'autre').toString();
+                  entry['by_type'][type] =
+                      (entry['by_type'][type] ?? 0) + 1;
+
+                  entry['items'].add({
+                    'nom': e['nom'],
+                    'type': type,
+                    'start': e['time'] ?? e['start'],
+                    'end': e['end'],
+                    'prix': e['prix'],
+                  });
+                }
+
+                return {
+                  'success': true,
+                  'data': {'days': days},
+                };
+              },
+            ),
+
+            const SizedBox(height: 32),
+
+            // ================= CHOICESHIP (DÉPLACÉS ICI) =================
             Row(
               children: [
                 ChoiceChip(
                   label: const Text('Mensuel'),
                   selected: _showMonthly,
+                  selectedColor: kPinkBg,
+                  backgroundColor: Colors.white,
+                  shape: StadiumBorder(
+                    side: BorderSide(color: kPink.withOpacity(.4)),
+                  ),
+                  labelStyle: TextStyle(
+                    color: _showMonthly ? kPink : Colors.black54,
+                    fontWeight: FontWeight.w600,
+                  ),
                   onSelected: (v) async {
                     if (!v) return;
                     setState(() => _showMonthly = true);
@@ -134,6 +227,15 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
                 ChoiceChip(
                   label: const Text('Annuel'),
                   selected: !_showMonthly,
+                  selectedColor: kPinkBg,
+                  backgroundColor: Colors.white,
+                  shape: StadiumBorder(
+                    side: BorderSide(color: kPink.withOpacity(.4)),
+                  ),
+                  labelStyle: TextStyle(
+                    color: !_showMonthly ? kPink : Colors.black54,
+                    fontWeight: FontWeight.w600,
+                  ),
                   onSelected: (v) async {
                     if (!v) return;
                     setState(() => _showMonthly = false);
@@ -145,7 +247,7 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
                   DropdownButton<int>(
                     value: _selectedYear,
                     items: List.generate(5, (i) => DateTime.now().year - i)
-                        .map((y) => DropdownMenuItem<int>(value: y, child: Text('$y')))
+                        .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
                         .toList(),
                     onChanged: (y) {
                       if (y == null) return;
@@ -155,60 +257,39 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
                   ),
               ],
             ),
-            const SizedBox(height: 12),
-            const SizedBox(height: 24),
 
-            ActivitiesCalendar(
-              fetchMonth: (int year, int month) async {
-                final res = await _api.getJson(
-                  '/admin/activites/calendar',
-                  query: {
-                    'year':  year.toString(),
-                    'month': month.toString(),
-                  },
-                );
+            const SizedBox(height: 16),
 
-                // si getJson() renvoie déjà un Map<String,dynamic>
-                return res as Map<String, dynamic>;
-
-                // sinon (ex: Response body String):
-                // return jsonDecode(res) as Map<String, dynamic>;
-              },
-            ),
-
-            const SizedBox(height: 24),
-
-            // ---------- Cartes revenus ----------
+            // ================= CHART =================
             FutureBuilder<List<RevenuePoint>>(
               future: _futureSeries,
               builder: (context, snap) {
                 if (snap.connectionState == ConnectionState.waiting) {
-                  return const Center(child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  ));
+                  return const Center(child: CircularProgressIndicator());
                 }
                 if (snap.hasError) {
                   return _Error(
                     message: 'Erreur revenus: ${snap.error}',
-                    onRetry: () => _showMonthly ? _reloadMonthly() : _reloadYearly(),
+                    onRetry: () =>
+                    _showMonthly ? _reloadMonthly() : _reloadYearly(),
                   );
                 }
 
-                final pts = snap.data ?? const <RevenuePoint>[];
+                final pts = snap.data ?? [];
                 if (pts.isEmpty) {
                   return _EmptyChart(
-                    label: _showMonthly ? 'Aucune donnée pour $_selectedYear'
+                    label: _showMonthly
+                        ? 'Aucune donnée pour $_selectedYear'
                         : 'Aucune donnée sur la période',
                   );
                 }
 
-                // --------- Branche MENSUEL ----------
                 if (_showMonthly) {
-                  // si le mois choisi est vide, on pointe le dernier mois non-nul
-                  final hasDataForSelected =
-                      pts[_selectedMonth].enrollment + pts[_selectedMonth].activity > 0;
-                  final focus = hasDataForSelected
+                  final hasData =
+                      pts[_selectedMonth].enrollment +
+                          pts[_selectedMonth].activity >
+                          0;
+                  final focus = hasData
                       ? _selectedMonth
                       : (_lastNonZeroIndex(pts) ?? _selectedMonth);
 
@@ -216,14 +297,17 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
                     year: _selectedYear,
                     months: _kMonths,
                     selectedMonth: _selectedMonth,
-                    onSelectMonth: (m) => setState(() => _selectedMonth = m),
-                    onSelectYear: (y) async { setState(() => _selectedYear = y); await _reloadMonthly(); },
+                    onSelectMonth: (m) =>
+                        setState(() => _selectedMonth = m),
+                    onSelectYear: (y) async {
+                      setState(() => _selectedYear = y);
+                      await _reloadMonthly();
+                    },
                     points: pts,
                     focusIndex: focus,
                   );
                 }
 
-                // --------- Branche ANNUEL ----------
                 return _RevenueBreakdownCardYearly(points: pts);
               },
             ),
@@ -232,6 +316,7 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
       ),
     );
   }
+
 
   int? _lastNonZeroIndex(List<RevenuePoint> pts) {
     for (int i = pts.length - 1; i >= 0; i--) {
@@ -246,44 +331,59 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
     required Color color,
     required IconData icon,
   }) {
-    return AspectRatio( // évite les overflows et garde la forme "verticale"
-      aspectRatio: 3 / 4, // ~ carte plus haute que large (comme la maquette)
+    return AspectRatio(
+      aspectRatio: 2.8 / 4, // 🔧 plus haut → plus d’overflow
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(18),
+          color: color.withOpacity(0.18),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: color, width: 1.4),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x12000000),
+              blurRadius: 10,
+              offset: Offset(0, 6),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // icône dans un carré blanc
+            // ===== Icône =====
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Icon(icon, size: 24),
+              child: Icon(icon, size: 22, color: color),
             ),
-            const SizedBox(height: 10),
-            // libellé, peut se couper sur 2 lignes
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: Colors.black54),
+
+            const SizedBox(height: 12),
+
+            // ===== Titre =====
+            Text(
+              title,
+              maxLines: 2, // 🔥 autorise 2 lignes
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                color: Colors.black54,
+                fontWeight: FontWeight.w500,
+                height: 1.3,
               ),
             ),
+
             const Spacer(),
-            // la valeur s’adapte si l’espace est serré
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+
+            // ===== Valeur =====
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                color: Colors.black87,
               ),
             ),
           ],
@@ -291,6 +391,8 @@ class _GlobalStatPageState extends State<GlobalStatPage> {
       ),
     );
   }
+
+
 
 }
 
@@ -328,7 +430,7 @@ class _RevenueBreakdownCardMonthly extends StatelessWidget {
         isDense: true,
         style: const TextStyle(fontSize: 13, color: Colors.black87),
         items: List.generate(12, (i) {
-          final label = (i == DateTime.now().month - 1) ? 'Ce mois-ci' : months[i];
+          final label = (i == DateTime.now().month - 1) ? 'Mois' : months[i];
           return DropdownMenuItem<int>(value: i, child: Text(label));
         }),
         onChanged: (v) => v == null ? null : onSelectMonth(v),
@@ -349,7 +451,7 @@ class _RevenueBreakdownCardMonthly extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F8FA),
+        color: const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(18),
       ),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -361,19 +463,25 @@ class _RevenueBreakdownCardMonthly extends StatelessWidget {
           return Column(
             children: [
               // Wrap => pas d'overflow
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const Text('Revenue Breakdown',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(width: 8),
+                  const Text(
+                    'Revenue Breakdown',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                  const Spacer(),
+
+                  // Mois
                   Container(
                     decoration: pill(),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     child: monthPicker,
                   ),
+
+                  const SizedBox(width: 8),
+
+                  // Année
                   Container(
                     decoration: pill(),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -381,6 +489,7 @@ class _RevenueBreakdownCardMonthly extends StatelessWidget {
                   ),
                 ],
               ),
+
               const SizedBox(height: 12),
 
               _RevenueDonutChart(
@@ -413,7 +522,7 @@ class _RevenueBreakdownCardYearly extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F8FA),
+        color: const Color(0xFFFFFFFF),
         borderRadius: BorderRadius.circular(18),
       ),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -459,8 +568,9 @@ class _RevenueDonutChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colorEnroll = Color(0xFF2D3E5E);
-    const colorAct    = Color(0xFFFF7A45);
+    const colorEnroll = Color(0xFFA1D6CB); // lavender
+    const colorAct    = Color(0xFFFF8383); // jaune doux / activité
+
 
     double enroll = 0.0, act = 0.0;
     if (points.isNotEmpty) {
@@ -485,8 +595,18 @@ class _RevenueDonutChart extends StatelessWidget {
     final pctAct    = total == 0 ? 0.0 : (act    / total * 100.0);
 
     final sections = <PieChartSectionData>[
-      PieChartSectionData(value: enroll, color: colorEnroll, radius: donutSize * .22, title: ''),
-      PieChartSectionData(value: act,    color: colorAct,    radius: donutSize * .22, title: ''),
+      PieChartSectionData(
+        value: enroll,
+        color: colorEnroll,
+        radius: donutSize * .22,
+        title: '',
+      ),
+      PieChartSectionData(
+        value: act,
+        color: colorAct,
+        radius: donutSize * .22,
+        title: '',
+      ),
     ];
 
     final donut = SizedBox(
@@ -497,8 +617,8 @@ class _RevenueDonutChart extends StatelessWidget {
         children: [
           PieChart(
             PieChartData(
-              sectionsSpace: 2,
-              centerSpaceRadius: donutSize * .33,
+              sectionsSpace: 3, // petit espace entre les segments
+              centerSpaceRadius: donutSize * .36, // trou plus petit
               sections: sections,
             ),
           ),
@@ -508,15 +628,22 @@ class _RevenueDonutChart extends StatelessWidget {
               Text(
                 _fmtCurrency(total),
                 style: const TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF2D3E5E)),
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF2D3E5E),
+                ),
               ),
-              const SizedBox(height: 2),
-              const Text('Total Revenue', style: TextStyle(color: Colors.black54)),
+              const SizedBox(height: 4),
+              const Text(
+                'Total Revenue',
+                style: TextStyle(color: Colors.black54),
+              ),
             ],
           ),
         ],
       ),
     );
+
 
     final legendRight = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,69 +1,56 @@
+// lib/screens/parent/parent_schedule_page.dart
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
-import '../../services/api_client.dart';
-import '../../services/emploi_api.dart';
 import '../../config/api_config.dart';
+import '../../theme/app_colors.dart';
 
-import '../../models/parent_model.dart';           // EnfantSummary
-import '../../models/emploi_template.dart';        // EmploiSlot
-
-/// Arguments pour ouvrir la page via pushNamed
-class ParentScheduleArgs {
-  final List<EnfantSummary> enfants;
-  final EnfantSummary initialChild;
-  const ParentScheduleArgs({required this.enfants, required this.initialChild});
-}
+// ✅ utilise TON child picker commun
+import '../../models/child_min.dart';
+import '../../widgets/child_picker_sheet.dart';
 
 class ParentSchedulePage extends StatefulWidget {
-  const ParentSchedulePage({
-    super.key,
-    required this.enfants,
-    this.initialChild,
-  });
-
+  const ParentSchedulePage({super.key});
   static const route = '/parent/schedule';
-
-  final List<EnfantSummary> enfants;
-  final EnfantSummary? initialChild;
 
   @override
   State<ParentSchedulePage> createState() => _ParentSchedulePageState();
 }
 
 class _ParentSchedulePageState extends State<ParentSchedulePage> {
-  late final EmploiApi _api;
+  final http.Client _http = http.Client();
 
-  EnfantSummary? _selectedChild;
+  bool _loading = true;
+  String? _error;
+
+  // ✅ ChildMin + sélection
+  List<ChildMin> _children = [];
+  ChildMin? _current;
+
   DateTime _selectedDay = DateTime.now();
-  bool _loading = false;
-  List<EmploiSlot> _slots = [];
+  List<_Slot> _slots = [];
 
-  // palette légère
+  // Palette douce
   static const _cPurple = Color(0xFFA19AD3);
-  static const _cGreen  = Color(0xFFA1D6CB);
-  static const _cRed    = Color(0xFFFF8383);
+  static const _cGreen = Color(0xFFA1D6CB);
+  static const _cRed = Color(0xFFFF8383);
   static const _cYellow = Color(0xFFFFF574);
-
-  bool _sameDate(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 
   @override
   void initState() {
     super.initState();
-    _api = EmploiApi(ApiClient());
-
-    if (widget.enfants.isEmpty) {
-      _selectedChild = null;
-    } else {
-      _selectedChild = widget.initialChild ??
-          widget.enfants.firstWhere(
-                (e) => e.classeId != null,
-            orElse: () => widget.enfants.first,
-          );
-    }
-
-    _load();
+    _bootstrap();
   }
+
+  @override
+  void dispose() {
+    _http.close();
+    super.dispose();
+  }
+
+  bool _sameDate(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
 
   String _ymd(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -75,7 +62,6 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
     return raw.substring(0, raw.length >= 5 ? 5 : raw.length);
   }
 
-  // === helpers timeline ===
   DateTime _timeOnDay(DateTime day, String hhmm) {
     final p = hhmm.split(':');
     final h = int.tryParse(p[0]) ?? 0;
@@ -86,92 +72,233 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
   String _fmtHM(DateTime dt) =>
       '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 
-  Future<void> _load() async {
-    final child = _selectedChild;
-    if (child == null || child.classeId == null) {
-      setState(() => _slots = []);
-      return;
-    }
+  String _monthLabelFr(int month) {
+    const m = [
+      'janvier','février','mars','avril','mai','juin',
+      'juillet','août','septembre','octobre','novembre','décembre'
+    ];
+    return m[month - 1];
+  }
 
-    setState(() => _loading = true);
+  /* ===================== DATA ===================== */
+
+  Future<void> _bootstrap() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
     try {
-      if (!ApiConfig.isLoggedIn) {
-        await _api.login('admin1@smartkids.tn', 'Admin#2025!');
+      _children = await _fetchChildren();
+
+      // ✅ choisir enfant par défaut (avec classe si possible)
+      _current = _children.firstWhere(
+            (c) => c.classeId != null,
+        orElse: () => _children.isNotEmpty ? _children.first : (ChildMin(id: null)),
+      );
+
+      if (_current?.id == null) {
+        throw 'Aucun enfant trouvé pour ce parent.';
       }
 
-      // Template actif de la classe de l’enfant
-      final tpl = await _api.getActiveTemplateForClass(child.classeId!);
-
-      // Slots du jour courant (1=lun..7=dim)
-      final dow = _selectedDay.weekday;
-      final filtered = tpl.slots.where((s) => s.jourSemaine == dow).toList()
-        ..sort((a, b) => _hhmm(a.debut).compareTo(_hhmm(b.debut)));
-
-      if (!mounted) return;
-      setState(() => _slots = filtered);
+      await _loadSlots();
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      _error = e.toString();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  // ---------------- UI ----------------
+  // ✅ Convertit ce que renvoie /parent/enfants en ChildMin (sans dépendre d’une factory)
+  ChildMin _childMinFromAny(dynamic j) {
+    final m = Map<String, dynamic>.from(j as Map);
 
-  Widget _childSelector() {
-    final items = widget.enfants
-        .map((e) => DropdownMenuItem<EnfantSummary>(
-      value: e,
-      child: Text(e.nomComplet, overflow: TextOverflow.ellipsis),
-    ))
-        .toList();
+    final nom = (m['nom'] ?? '').toString();
+    final prenom = (m['prenom'] ?? '').toString();
+    final full = (m['nom_complet'] ??
+        m['nomComplet'] ??
+        m['name'] ??
+        ('$prenom $nom').trim())
+        .toString();
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      child: Row(
-        children: [
-          const Icon(Icons.family_restroom, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<EnfantSummary>(
-                isExpanded: true,
-                value: _selectedChild,
-                items: items,
-                hint: const Text('Choisir un enfant'),
-                onChanged: (v) {
-                  setState(() => _selectedChild = v);
-                  _load();
-                },
+    final classeId = m['classe_id'] is int
+        ? m['classe_id'] as int
+        : int.tryParse('${m['classe_id'] ?? m['classeId'] ?? (m['classe']?['id']) ?? ''}');
+
+    final classeName = (m['classe_name'] ??
+        m['classeName'] ??
+        (m['classe'] is Map ? (m['classe']['nom'] ?? m['classe']['name']) : null))
+        ?.toString();
+
+    return ChildMin(
+      id: int.tryParse('${m['id']}'),
+      name: full.trim().isEmpty ? null : full.trim(),
+      classeId: classeId,
+      classeName: classeName?.trim(),
+    );
+  }
+
+  Future<List<ChildMin>> _fetchChildren() async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/parent/enfants');
+    final r = await _http.get(uri, headers: ApiConfig.headers);
+    if (r.statusCode != 200) throw 'HTTP ${r.statusCode} /parent/enfants';
+
+    final body = jsonDecode(utf8.decode(r.bodyBytes));
+    final list = (body is Map && body['data'] is List)
+        ? body['data'] as List
+        : (body as List);
+
+    return list.map(_childMinFromAny).toList();
+  }
+
+  Future<void> _loadSlots() async {
+    final c = _current;
+    if (c == null || c.classeId == null) {
+      _slots = [];
+      return;
+    }
+
+    final uri = Uri.parse('${ApiConfig.baseUrl}/emplois/classe/${c.classeId}/template-active');
+    final r = await _http.get(uri, headers: ApiConfig.headers);
+
+    if (r.statusCode != 200) {
+      _slots = [];
+      return;
+    }
+
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+
+    final rawSlots = (j is Map && j['slots'] is List)
+        ? j['slots'] as List
+        : (j is Map && j['data'] is Map && (j['data']['slots'] is List))
+        ? j['data']['slots'] as List
+        : <dynamic>[];
+
+    final all = rawSlots.map((e) => _Slot.fromAny(e)).toList();
+
+    final dow = _selectedDay.weekday;
+    final filtered = all.where((s) => s.jourSemaine == dow).toList()
+      ..sort((a, b) => _hhmm(a.debut).compareTo(_hhmm(b.debut)));
+
+    _slots = filtered;
+  }
+
+  Future<void> _changeChild(ChildMin child) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      _current = child;
+      await _loadSlots();
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _changeDay(DateTime day) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _selectedDay = day;
+    });
+    try {
+      await _loadSlots();
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /* ===================== CHILD PICKER (COMMUN) ===================== */
+
+  Future<void> _openChildPicker() async {
+    if (_children.isEmpty) return;
+
+    final picked = await showChildPickerBottomSheet(
+      context: context,
+      children: _children,
+      selectedId: _current?.id,
+    );
+
+    if (!mounted) return;
+    if (picked != null && picked.id != null && picked.id != _current?.id) {
+      await _changeChild(picked);
+    }
+  }
+
+  /* ===================== HEADER (dropdown SANS date à côté) ===================== */
+
+  PreferredSizeWidget _minimalControlsUnderTitle() {
+    final name = (_current?.name ?? 'Choisir').trim();
+
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(44),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: _openChildPicker,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                  child: Row(
+                    children: [
+                      // ✅ icône enfant (mauve) comme le picker
+                      Image.asset(
+                        'assets/icons/enfant.png',
+                        width: 24,
+                        height: 24,
+                        color: AppColors.lavender,       // ✅ mauve
+                        colorBlendMode: BlendMode.srcIn,
+                      ),
+
+
+                      const SizedBox(width: 8),
+
+                      Expanded(
+                        child: Text(
+                          name.isEmpty ? 'Choisir un enfant' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(width: 6),
+
+                      // ✅ chevron mauve
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 23,
+                        color: AppColors.lavender,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
+
+  /* ===================== CALENDAR CARD ===================== */
+
   Widget _calendarCard() {
-    // semaine centrée sur _selectedDay (lun..dim)
-    final monday =
-    _selectedDay.subtract(Duration(days: _selectedDay.weekday - 1));
+    final monday = _selectedDay.subtract(Duration(days: _selectedDay.weekday - 1));
     final days = List.generate(7, (i) => monday.add(Duration(days: i)));
-    final monthLabel = [
-      'january',
-      'february',
-      'march',
-      'april',
-      'may',
-      'june',
-      'july',
-      'august',
-      'september',
-      'october',
-      'november',
-      'december'
-    ][_selectedDay.month - 1];
 
     return Center(
       child: ConstrainedBox(
@@ -194,26 +321,18 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             child: Column(
               children: [
-                // mois + flèches
                 Row(
                   children: [
                     IconButton(
-                      icon:
-                      const Icon(Icons.chevron_left, color: Colors.white),
-                      onPressed: () {
-                        final previousWeek =
-                        _selectedDay.subtract(const Duration(days: 7));
-                        setState(() => _selectedDay = previousWeek);
-                        _load();
-                      },
+                      icon: const Icon(Icons.chevron_left, color: Colors.white),
+                      onPressed: () => _changeDay(_selectedDay.subtract(const Duration(days: 7))),
                     ),
                     Expanded(
                       child: Center(
                         child: Text(
-                          monthLabel,
+                          _monthLabelFr(_selectedDay.month),
                           style: const TextStyle(
-                            fontFamily: 'Inter',
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             fontSize: 18,
                             color: Colors.white,
                           ),
@@ -221,43 +340,32 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
                       ),
                     ),
                     IconButton(
-                      icon:
-                      const Icon(Icons.chevron_right, color: Colors.white),
-                      onPressed: () {
-                        final nextWeek =
-                        _selectedDay.add(const Duration(days: 7));
-                        setState(() => _selectedDay = nextWeek);
-                        _load();
-                      },
+                      icon: const Icon(Icons.chevron_right, color: Colors.white),
+                      onPressed: () => _changeDay(_selectedDay.add(const Duration(days: 7))),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                // jours (labels)
-                Row(
+                const Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: const [
-                    _DayLabel('fri'),
-                    _DayLabel('sat'),
-                    _DayLabel('sun'),
-                    _DayLabel('mon'),
-                    _DayLabel('tue'),
-                    _DayLabel('wed'),
-                    _DayLabel('thu'),
+                  children: [
+                    _DayLabel('lun'),
+                    _DayLabel('mar'),
+                    _DayLabel('mer'),
+                    _DayLabel('jeu'),
+                    _DayLabel('ven'),
+                    _DayLabel('sam'),
+                    _DayLabel('dim'),
                   ],
                 ),
                 const SizedBox(height: 19),
-                // dates
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: days.map((d) {
                     final isSelected = _sameDate(d, _selectedDay);
                     return InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: () {
-                        setState(() => _selectedDay = d);
-                        _load();
-                      },
+                      onTap: () => _changeDay(d),
                       child: Container(
                         width: 30,
                         height: 30,
@@ -269,9 +377,8 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
                         child: Text(
                           '${d.day}',
                           style: TextStyle(
-                            fontFamily: 'Inter',
                             fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
                             color: isSelected ? Colors.black87 : Colors.white,
                           ),
                         ),
@@ -287,6 +394,8 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
     );
   }
 
+  /* ===================== CONTENT ===================== */
+
   Widget _content() {
     if (_loading) {
       return const Padding(
@@ -294,20 +403,21 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_selectedChild == null) {
+
+    if (_current == null) {
       return const Padding(
         padding: EdgeInsets.all(24),
         child: Text("Aucun enfant trouvé pour ce parent."),
       );
     }
-    if (_selectedChild!.classeId == null) {
+
+    if (_current!.classeId == null) {
       return Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          "L’enfant ${_selectedChild!.nomComplet} n’est pas encore affecté à une classe.",
-        ),
+        child: Text("L’enfant ${_current!.name ?? ''} n’est pas encore affecté à une classe."),
       );
     }
+
     if (_slots.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(24),
@@ -315,9 +425,7 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
       );
     }
 
-    // Ordonne + fabrique la liste des entrées (cours + breaks)
-    final sorted = [..._slots]
-      ..sort((a, b) => _hhmm(a.debut).compareTo(_hhmm(b.debut)));
+    final sorted = [..._slots]..sort((a, b) => _hhmm(a.debut).compareTo(_hhmm(b.debut)));
 
     final entries = <_TimelineEntry>[];
     DateTime? lastEnd;
@@ -326,13 +434,8 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
       final end = _timeOnDay(_selectedDay, s.fin);
 
       if (lastEnd != null && start.isAfter(lastEnd)) {
-        entries.add(_TimelineEntry.breakRow(
-          start: lastEnd!,
-          end: start,
-          label: "Break",
-        ));
+        entries.add(_TimelineEntry.breakRow(start: lastEnd!, end: start, label: "Pause"));
       }
-
       entries.add(_TimelineEntry.slot(start: start, end: end, slot: s));
       lastEnd = end;
     }
@@ -351,11 +454,11 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
             isBreak: e.isBreak,
             color: color,
             child: e.isBreak
-                ? _BreakTile(label: e.label ?? 'Break')
+                ? _BreakTile(label: e.label ?? 'Pause')
                 : _LessonTile(
-              title: e.slot!.matiereNom ?? 'Matière #${e.slot!.matiereId}',
+              title: e.slot!.matiereNom.isNotEmpty ? e.slot!.matiereNom : 'Matière',
               time: '${_fmtHM(e.start)} - ${_fmtHM(e.end)}',
-              room: e.slot!.salleCode ?? e.slot!.salleNom,
+              room: e.slot!.salle,
               cardColor: color,
             ),
           );
@@ -367,53 +470,135 @@ class _ParentSchedulePageState extends State<ParentSchedulePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            const SizedBox(height: 8),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                "Parents schedule",
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            _childSelector(),
-            _calendarCard(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-              child: Text(
-                "Today ${_ymd(_selectedDay)}",
-                style: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            _content(),
-          ],
+      backgroundColor: Colors.white,
+
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(
+            Icons.chevron_left_rounded, // ✅ chevron simple
+            size: 30,
+            color: AppColors.pink,      // ✅ rose
+          ),
+          onPressed: () => Navigator.of(context).pop(),
         ),
+
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: const Text(
+          'Planning du Jour',
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: AppColors.pink, // ✅ rose
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(
+              Icons.refresh_rounded,      // ✅ version moderne
+              color: Colors.black38,      // ✅ gris clair
+              size: 24,
+            ),
+            onPressed: _loading ? null : _bootstrap,
+          ),
+        ],
+
+        bottom: (_loading || _error != null) ? null : _minimalControlsUnderTitle(),
+      ),
+
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            _error!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.red),
+          ),
+        ),
+      )
+          : ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          _calendarCard(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+            child: Text(
+              "Today ${_ymd(_selectedDay)}",
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+          ),
+          _content(),
+        ],
       ),
     );
   }
 }
 
-/* ======== widgets & modèles internes ======== */
+/* =================== Slot local =================== */
+
+class _Slot {
+  final int jourSemaine; // 1..7
+  final String debut;
+  final String fin;
+  final String matiereNom;
+  final String? salle;
+
+  _Slot({
+    required this.jourSemaine,
+    required this.debut,
+    required this.fin,
+    required this.matiereNom,
+    this.salle,
+  });
+
+  factory _Slot.fromAny(dynamic j) {
+    final m = Map<String, dynamic>.from(j as Map);
+
+    final js = m['jourSemaine'] ?? m['jour_semaine'] ?? m['jour'] ?? m['dow'];
+    final jour = js is int ? js : int.tryParse('$js') ?? 1;
+
+    final debut = (m['debut'] ?? m['start'] ?? '').toString();
+    final fin = (m['fin'] ?? m['end'] ?? '').toString();
+
+    final mat = (m['matiere_nom'] ??
+        m['matiereNom'] ??
+        (m['matiere'] is Map ? (m['matiere']['nom'] ?? m['matiere']['name']) : null) ??
+        '')
+        .toString();
+
+    final salle = (m['salle_code'] ??
+        m['salleCode'] ??
+        m['salle_nom'] ??
+        m['salleNom'] ??
+        m['room'])
+        ?.toString();
+
+    return _Slot(
+      jourSemaine: jour,
+      debut: debut,
+      fin: fin,
+      matiereNom: mat.trim(),
+      salle: salle?.trim(),
+    );
+  }
+}
+
+/* =================== Timeline widgets =================== */
 
 class _TimelineEntry {
   final DateTime start, end;
-  final EmploiSlot? slot;
+  final _Slot? slot;
   final String? label;
   final bool isBreak;
+
   _TimelineEntry.slot({required this.start, required this.end, required this.slot})
       : label = null,
         isBreak = false;
+
   _TimelineEntry.breakRow({required this.start, required this.end, this.label})
       : slot = null,
         isBreak = true;
@@ -435,12 +620,12 @@ class _TimelineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dividerColor = Colors.black12;
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Heure à gauche
           SizedBox(
             width: 62,
             child: Column(
@@ -449,31 +634,19 @@ class _TimelineRow extends StatelessWidget {
                 Text(
                   leftTime,
                   style: const TextStyle(
-                    fontFamily: 'Inter',
                     fontSize: 12,
                     color: Colors.black54,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  "AM",
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 10,
-                    color: Colors.black38,
-                  ),
-                ),
+                const Text("AM", style: TextStyle(fontSize: 10, color: Colors.black38)),
               ],
             ),
           ),
           const SizedBox(width: 12),
-
-          // Ligne verticale
           Container(width: 1, height: 74, color: dividerColor),
           const SizedBox(width: 12),
-
-          // Carte (colorisée par le parent si cours)
           Expanded(
             child: isBreak
                 ? child
@@ -497,6 +670,7 @@ class _LessonTile extends StatelessWidget {
   final String time;
   final String? room;
   final Color cardColor;
+
   const _LessonTile({
     required this.title,
     required this.time,
@@ -512,7 +686,6 @@ class _LessonTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(
           children: [
-            // mini avatar circulaire
             Container(
               width: 44,
               height: 44,
@@ -520,11 +693,10 @@ class _LessonTile extends StatelessWidget {
                 color: cardColor.withOpacity(.35),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.emoji_emotions, size: 26, color: Colors.black54),
+              // ✅ icône éducation (au lieu du smiley)
+              child: const Icon(Icons.school_rounded, size: 24, color: Colors.black54),
             ),
             const SizedBox(width: 12),
-
-            // texte
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -534,27 +706,19 @@ class _LessonTile extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
                       const Icon(Icons.access_time, size: 16, color: Colors.black45),
                       const SizedBox(width: 6),
-                      Text(
-                        time,
-                        style: const TextStyle(fontSize: 12, color: Colors.black54),
-                      ),
+                      Text(time, style: const TextStyle(fontSize: 12, color: Colors.black54)),
                       if (room != null && room!.isNotEmpty) ...[
                         const SizedBox(width: 10),
                         const Icon(Icons.meeting_room, size: 16, color: Colors.black45),
                         const SizedBox(width: 4),
-                        Text('Salle ${room!}',
-                            style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                        Text('Salle $room', style: const TextStyle(fontSize: 12, color: Colors.black54)),
                       ],
                     ],
                   ),
@@ -584,12 +748,7 @@ class _BreakTile extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 13,
-          color: Colors.black54,
-          fontWeight: FontWeight.w600,
-        ),
+        style: const TextStyle(fontSize: 13, color: Colors.black54, fontWeight: FontWeight.w700),
       ),
     );
   }
@@ -602,11 +761,6 @@ class _DayLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: const TextStyle(
-      fontFamily: 'Inter',
-      fontSize: 12,
-      color: Colors.white70,
-      fontWeight: FontWeight.w600,
-    ),
+    style: const TextStyle(fontSize: 12, color: Colors.white70, fontWeight: FontWeight.w700),
   );
 }

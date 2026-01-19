@@ -31,6 +31,8 @@ class Enfant {
   final String? remarquesMedicales;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String? contactUrgenceNom;
+  final String? contactUrgenceTelephone;
 
   // Relations (optionnelles)
   final Classe? classe;
@@ -49,6 +51,8 @@ class Enfant {
     this.updatedAt,
     this.classe,
     this.parents,
+    this.contactUrgenceNom,
+    this.contactUrgenceTelephone,
   });
 
   factory Enfant.fromJson(Map<String, dynamic> json) {
@@ -86,6 +90,9 @@ class Enfant {
       classeId: clsId == null ? null : int.tryParse('$clsId'),
       allergies: json['allergies']?.toString(),
       remarquesMedicales: json['remarques_medicales']?.toString(),
+      contactUrgenceNom: json['contact_urgence_nom']?.toString(),
+      contactUrgenceTelephone: json['contact_urgence_telephone']?.toString(),
+
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,

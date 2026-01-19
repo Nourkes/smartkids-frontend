@@ -1,6 +1,6 @@
-// lib/pages/splash_page.dart
+import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../theme/app_colors.dart';
 
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
@@ -11,100 +11,131 @@ class SplashPage extends StatefulWidget {
 
 class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _opacityAnimation;
+  late AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
+    _controller = AnimationController(
       vsync: this,
-    );
-
-    _scaleAnimation = Tween<double>(begin: 0.5, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.elasticOut),
-    );
-
-    _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeIn),
-    );
-
-    _animationController.forward();
+      duration: const Duration(seconds: 6),
+    )..repeat();
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
+      backgroundColor: AppColors.pageBg,
       body: Center(
-        child: AnimatedBuilder(
-          animation: _animationController,
-          builder: (context, child) {
-            return Opacity(
-              opacity: _opacityAnimation.value,
-              child: Transform.scale(
-                scale: _scaleAnimation.value,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 120,
-                      height: 120,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFA19AD3), // Lavender
-                        borderRadius: BorderRadius.circular(25),
-                        boxShadow: [
-                          // Si tu es en Flutter ≥ 3.22
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.10),
-                            blurRadius: 20,
-                            offset: const Offset(0, 10),
-                          ),
-                          // Si ton SDK est plus ancien, remplace la ligne au-dessus par :
-                          // BoxShadow(
-                          //   color: Colors.black.withOpacity(0.10),
-                          //   blurRadius: 20,
-                          //   offset: const Offset(0, 10),
-                          // ),
-                        ],
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // 🎠 Zone animation circulaire
+            SizedBox(
+              width: 220,
+              height: 220,
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (_, __) {
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // 🧸 Logo central
+                      Container(
+                        width: 110,
+                        height: 110,
+                        decoration: BoxDecoration(
+                          color: AppColors.lavender,
+                          shape: BoxShape.circle,
+                          boxShadow: const [
+                            BoxShadow(
+                              color: AppColors.shadow,
+                              blurRadius: 20,
+                              offset: Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.child_friendly,
+                          color: Colors.white,
+                          size: 60,
+                        ),
                       ),
-                      child: const Icon(Icons.child_care, size: 60, color: Colors.white),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'SmartKids',
-                      style: GoogleFonts.outfit(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFFA19AD3),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Gestion de crèche intelligente',
-                      style: GoogleFonts.outfit(fontSize: 14, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 40),
-                    const SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: CircularProgressIndicator(strokeWidth: 3),
-                    ),
-                  ],
-                ),
+
+                      // 👧👦 Enfants en cercle
+                      _kidDot(angle: 0),
+                      _kidDot(angle: pi / 2),
+                      _kidDot(angle: pi),
+                      _kidDot(angle: 3 * pi / 2),
+                    ],
+                  );
+                },
               ),
-            );
-          },
+            ),
+
+            const SizedBox(height: 30),
+
+            const Text(
+              'SmartKids',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: AppColors.lavender,
+              ),
+            ),
+
+            const SizedBox(height: 6),
+
+            const Text(
+              'Un jardin d’enfants joyeux et sécurisé',
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.textMuted,
+              ),
+            ),
+
+            const SizedBox(height: 40),
+
+            const CircularProgressIndicator(
+              valueColor: AlwaysStoppedAnimation(AppColors.mint),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  /// 🎨 Petit enfant (point coloré) qui tourne
+  Widget _kidDot({required double angle}) {
+    final radius = 90.0;
+    final rotation = _controller.value * 2 * pi;
+
+    return Transform.translate(
+      offset: Offset(
+        cos(angle + rotation) * radius,
+        sin(angle + rotation) * radius,
+      ),
+      child: Container(
+        width: 20,
+        height: 20,
+        decoration: BoxDecoration(
+          color: _kidColor(angle),
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+  }
+
+  Color _kidColor(double angle) {
+    if (angle == 0) return AppColors.pink;
+    if (angle == pi / 2) return AppColors.yellow;
+    if (angle == pi) return AppColors.mint;
+    return AppColors.lavender;
   }
 }

@@ -1,10 +1,12 @@
-// lib/screens/parent/parent_attendance_page.dart
 import 'package:flutter/material.dart';
 
+import '../../models/child_min.dart';
 import '../../models/parent_child.dart';
 import '../../models/child_calendar.dart';
 import '../../models/calendar_day.dart';
 import '../../services/parent_presence_api.dart';
+import '../../theme/app_colors.dart';
+import '../../widgets/child_picker_sheet.dart';
 
 class ParentAttendancePage extends StatefulWidget {
   const ParentAttendancePage({super.key});
@@ -21,9 +23,9 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
   String? _error;
 
   List<ParentChild> _children = [];
-  int? _selectedChildId; // ✅ valeur = enfantId
+  int? _selectedChildId;
 
-  late DateTime _month; // 1er jour du mois courant
+  late DateTime _month;
   ChildCalendar? _calendar;
 
   @override
@@ -42,26 +44,27 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
       _loading = true;
       _error = null;
     });
+
     try {
       _children = await api.myChildren();
       if (_children.isEmpty) {
-        setState(() {
-          _loading = false;
-          _error = "Aucun enfant associé à ce compte.";
-        });
+        _error = "Aucun enfant associé à ce compte.";
         return;
       }
-      _selectedChildId = _children.first.id; // ✅ init
+      _selectedChildId = _children.first.id;
       await _loadCalendarFor(_selectedChildId!);
     } catch (e) {
-      setState(() => _error = e.toString());
+      _error = e.toString();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _loadCalendarFor(int enfantId) async {
-    final c = await api.childCalendar(enfantId: enfantId, month: _ym(_month));
+    final c = await api.childCalendar(
+      enfantId: enfantId,
+      month: _ym(_month),
+    );
     setState(() => _calendar = c);
   }
 
@@ -88,18 +91,36 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
     final cal = _calendar;
 
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Présences'),
+        leading: IconButton(
+          icon: const Icon(
+            Icons.chevron_left_rounded, // ✅ chevron simple
+            size: 30,
+            color: AppColors.pink,      // ✅ rose
+          ),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: const Text(
+          'Présences',
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: AppColors.pink, // ✅ rose
+          ),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loading || _selectedChildId == null
-                ? null
-                : () async {
-              setState(() => _loading = true);
-              await _loadCalendarFor(_selectedChildId!);
-              if (mounted) setState(() => _loading = false);
-            },
+            icon: const Icon(
+              Icons.refresh_rounded,      // ✅ version moderne
+              color: Colors.black38,      // ✅ gris clair
+              size: 24,
+            ),
+            onPressed: _loading ? null : _bootstrap,
           ),
         ],
       ),
@@ -115,9 +136,11 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
           : cal == null
           ? const SizedBox.shrink()
           : RefreshIndicator(
-        onRefresh: () => _loadCalendarFor(_selectedChildId!),
+        onRefresh: () =>
+            _loadCalendarFor(_selectedChildId!),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding:
+          const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             _childSelector(),
             const SizedBox(height: 8),
@@ -137,39 +160,61 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
   /* ----------------------- widgets ----------------------- */
 
   Widget _childSelector() {
-    String _labelFor(ParentChild c) {
-      if (c.nomComplet.isEmpty) return 'Enfant ${c.id}';
-      return c.classeNom == null ? c.nomComplet : '${c.nomComplet} — ${c.classeNom}';
-    }
+    final current =
+    _children.firstWhere((c) => c.id == _selectedChildId);
 
-    return Row(
-      children: [
-        const Icon(Icons.child_care, color: Colors.black54),
-        const SizedBox(width: 8),
-        Expanded(
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<int>(
-              value: _selectedChildId, // ✅ enfantId
-              isExpanded: true,
-              items: _children
-                  .map((c) => DropdownMenuItem<int>(
-                value: c.id,
-                child: Text(_labelFor(c)),
-              ))
-                  .toList(),
-              onChanged: (id) async {
-                if (id == null) return;
-                setState(() {
-                  _selectedChildId = id;
-                  _loading = true;
-                });
-                await _loadCalendarFor(id);
-                if (mounted) setState(() => _loading = false);
-              },
+    return InkWell(
+      onTap: () async {
+        final selected = await showChildPickerBottomSheet(
+          context: context,
+          children: _children
+              .map(
+                (c) => ChildMin(
+              id: c.id!,
+              name: c.nomComplet,
+              classeId: null,
+              classeName: null,
+            ),
+          )
+              .toList(),
+          selectedId: _selectedChildId,
+        );
+
+        if (selected == null) return;
+
+        setState(() {
+          _selectedChildId = selected.id;
+          _loading = true;
+        });
+
+        await _loadCalendarFor(selected.id!);
+        if (mounted) setState(() => _loading = false);
+      },
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/icons/enfant.png',
+            width: 24,
+            height: 24,
+            color: AppColors.lavender,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              current.nomComplet.isNotEmpty
+                  ? current.nomComplet
+                  : 'Enfant ${current.id}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
-        ),
-      ],
+          const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: AppColors.lavender,
+          ),
+        ],
+      ),
     );
   }
 
@@ -182,12 +227,14 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
             children: [
               Text(
                 cal.monthLabel.isNotEmpty
-                    ? cal.monthLabel[0].toUpperCase() + cal.monthLabel.substring(1)
+                    ? cal.monthLabel[0].toUpperCase() +
+                    cal.monthLabel.substring(1)
                     : _ym(_month),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                style:
+                const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
               ),
-              Text('${_month.year}', style: const TextStyle(color: Colors.black54)),
+              Text('${_month.year}',
+                  style: const TextStyle(color: Colors.black54)),
             ],
           ),
         ),
@@ -197,13 +244,13 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
   }
 
   Widget _weekdayHeader() {
-    const names = ['L', 'M', 'M', 'J', 'V', 'S', 'D']; // lundi first
+    const names = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: names
           .map((n) => Expanded(
         child: Center(
-          child: Text(n, style: const TextStyle(color: Colors.black54)),
+          child:
+          Text(n, style: const TextStyle(color: Colors.black54)),
         ),
       ))
           .toList(),
@@ -212,7 +259,7 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
 
   Widget _calendarGrid(ChildCalendar cal) {
     final first = DateTime(_month.year, _month.month, 1);
-    final firstWeekday = (first.weekday + 6) % 7; // Lundi=0..Dimanche=6
+    final firstWeekday = (first.weekday + 6) % 7;
 
     final items = <Widget>[];
     for (int i = 0; i < firstWeekday; i++) {
@@ -236,15 +283,10 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
   }
 
   Color _colorFor(CalendarDay d) {
-    if (d.status == 'present') return const Color(0xFFD5F3EA); // vert pâle
-    if (d.status == 'absent') return const Color(0xFFFFD6DB); // rouge pâle
-    if (d.weekend) return const Color(0xFFFFF2BF); // jaune pâle
-    return const Color(0xFFEDEDED); // sans saisie
-  }
-
-  Color _textColorFor(CalendarDay d) {
-    if (d.status == 'absent') return const Color(0xFFB00020);
-    return Colors.black87;
+    if (d.status == 'present') return const Color(0xFFD5F3EA);
+    if (d.status == 'absent') return const Color(0xFFFFD6DB);
+    if (d.weekend) return const Color(0xFFFFF2BF);
+    return const Color(0xFFEDEDED);
   }
 
   Widget _dayCell(CalendarDay d) {
@@ -254,45 +296,82 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(4),
       child: Text(
-        '${int.tryParse(d.day) ?? 0}',
-        style: TextStyle(fontWeight: FontWeight.w600, color: _textColorFor(d)),
+        d.day,
+        style: const TextStyle(fontWeight: FontWeight.w600),
       ),
     );
   }
 
   Widget _legend(ChildCalendar cal) {
-    Widget chip(Color bg, String text) => Expanded(
-      child: Container(
-        height: 44,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
-      ),
-    );
+    Widget chip({
+      required Color bg,
+      required Color border,
+      required String number,
+      required String label,
+      int flex = 1,
+    }) =>
+        Expanded(
+          flex: flex,
+          child: Container(
+            height: 70, // ⬅️ PLUS DE HAUTEUR
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: border, width: 1.5),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  number,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
 
     return Column(
       children: [
         Row(
           children: [
-            chip(const Color(0xFFFFD6DB), '${cal.absentDays}  Absent'),
-            const SizedBox(width: 8),
-            chip(const Color(0xFFD5F3EA), '${cal.presentDays}  Present'),
+            chip(
+              bg: const Color(0xFFFFD6DB),
+              border: const Color(0xFFFFA5AF),
+              number: '${cal.absentDays}',
+              label: 'Absent',
+            ),
+            const SizedBox(width: 10),
+            chip(
+              bg: const Color(0xFFD5F3EA),
+              border: const Color(0xFF9ADFCC),
+              number: '${cal.presentDays}',
+              label: 'Present',
+            ),
+            const SizedBox(width: 10),
+            chip(
+              bg: const Color(0xFFFFF2BF),
+              border: const Color(0xFFFFE08A),
+              number: '7', // ou laisse vide si tu veux
+              label: 'Weekend & holiday',
+            ),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            chip(const Color(0xFFFFF2BF), 'Weekend & holiday'),
-            const SizedBox(width: 8),
-            chip(const Color(0xFFEDEDED), 'No record'),
-          ],
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         Text(
           'Taux de présence : ${cal.presenceRate.toStringAsFixed(1)}%',
           style: const TextStyle(color: Colors.black54),
@@ -300,4 +379,7 @@ class _ParentAttendancePageState extends State<ParentAttendancePage> {
       ],
     );
   }
+
+
+
 }

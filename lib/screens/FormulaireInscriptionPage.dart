@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+
 import '../services/api_service.dart';
 import '../models/classe.dart';
 import '../models/enfant.dart';
@@ -10,7 +11,9 @@ import '../models/parent_model.dart';
 import '../models/user.dart';
 import '../models/create_enfant_request.dart';
 
+
 /* ==================== THEME (couleurs & styles) ==================== */
+
 
 class _AppColors {
   static const pink = Color(0xFFFF8383);   // titre
@@ -20,14 +23,18 @@ class _AppColors {
   static const stroke = Color(0xFFE1E1E1); // champs
 }
 
+
 TextStyle _title20() =>
     GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.w600, color: _AppColors.pink);
+
 
 TextStyle _section16(Color c) =>
     GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w600, color: c);
 
+
 TextStyle _label16() =>
     GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.black);
+
 
 InputDecoration _fieldDeco(String label, {Widget? suffixIcon}) => InputDecoration(
   labelText: label,
@@ -49,25 +56,40 @@ InputDecoration _fieldDeco(String label, {Widget? suffixIcon}) => InputDecoratio
   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
 );
 
+
 /* ==================== PAGE ==================== */
 
-class FormulaireInscriptionPage extends StatefulWidget {
-  const FormulaireInscriptionPage({super.key, this.enfant});
 
-  /// Si `enfant` est fourni -> mode ÉDITION, sinon -> CRÉATION
+class FormulaireInscriptionPage extends StatefulWidget {
+  const FormulaireInscriptionPage({
+    super.key,
+    this.enfant,
+    this.readOnly = false, // 👈 AJOUT ICI
+  });
+
+
   final Enfant? enfant;
+  final bool readOnly;
+
 
   static const route = '/formulaire-inscription';
 
+
   @override
-  State<FormulaireInscriptionPage> createState() => _FormulaireInscriptionPageState();
+  State<FormulaireInscriptionPage> createState() =>
+      _FormulaireInscriptionPageState();
 }
+
+
+
 
 class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
   final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
 
+
   bool get _isEdit => widget.enfant != null;
+
 
   // Enfant
   final _enfantPrenomController = TextEditingController();
@@ -77,6 +99,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
   final _ddCtrl = TextEditingController();
   final _mmCtrl = TextEditingController();
   final _yyyyCtrl = TextEditingController();
+
 
   // Parent (création)
   final _parentPrenomController = TextEditingController();
@@ -90,14 +113,18 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
   final _contactUrgenceTelController = TextEditingController();
   final _parentIdController = TextEditingController(); // création avec parent existant (1 seul id)
 
+
   // Parent (édition) — on ne modifie que les IDs
   final _parentIdsCtrl = TextEditingController(); // ex: "12,16"
+
 
   String? _sexeSelectionne;     // 'garçon' | 'fille'
   int? _classeId;               // id de classe (int)
   bool _parentExiste = false;   // utilisé seulement en création
 
+
   List<Classe> _classes = [];
+
 
   @override
   void initState() {
@@ -105,6 +132,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     _loadClasses();
     _prefillIfEdit();
   }
+
 
   Future<void> _loadClasses() async {
     try {
@@ -114,6 +142,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
       _showErrorDialog('Erreur chargement classes: $e');
     }
   }
+
 
   void _prefillIfEdit() {
     if (!_isEdit) return;
@@ -135,6 +164,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     _parentExiste = true;
   }
 
+
   DateTime? _composeDate() {
     final dd = int.tryParse(_ddCtrl.text);
     final mm = int.tryParse(_mmCtrl.text);
@@ -148,6 +178,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     }
   }
 
+
   List<int> _parseParentIds(String raw) {
     final t = raw.trim();
     if (t.isEmpty) return [];
@@ -159,13 +190,16 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
         .toList();
   }
 
+
   Future<void> _soumettreFomulaire() async {
     if (!_formKey.currentState!.validate()) return;
+
 
     final d = _composeDate();
     if (d == null) return _showErrorDialog('Date de naissance invalide.');
     if (_sexeSelectionne == null) return _showErrorDialog('Sélectionne le sexe.');
     if (_classeId == null) return _showErrorDialog('Sélectionne le niveau scolaire.');
+
 
     setState(() => _isLoading = true);
     try {
@@ -186,14 +220,17 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
               : _remarquesMedicalesController.text.trim(),
         };
 
+
         // On n’envoie parent_ids que si l’utilisateur a renseigné le champ
         if (_parentIdsCtrl.text.trim().isNotEmpty) {
           body['parent_ids'] = _parseParentIds(_parentIdsCtrl.text);
         }
 
+
         // ⚠️ Nécessite ApiService.updateEnfantFields (PUT Map<String,dynamic>)
         final updated =
         await ApiService.updateEnfantFields(widget.enfant!.id!, body);
+
 
         _showSuccessDialog('Élève mis à jour.');
         if (mounted) Navigator.pop(context, updated);
@@ -213,6 +250,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
               : _remarquesMedicalesController.text.trim(),
         );
 
+
         if (_parentExiste) {
           if (_parentIdController.text.trim().isEmpty) {
             return _showErrorDialog('Entre l’ID du parent.');
@@ -230,6 +268,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
             email: _emailController.text.trim(),
             role: 'parent',
           );
+
 
           final parent = ParentModel(
             userId: 0, // sera créé côté back
@@ -250,6 +289,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                 : null,
           );
 
+
           final req = CreateEnfantRequest.newParent(
             enfant: enfant,
             nouveauParent: parent,
@@ -257,11 +297,13 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
             motDePasse: _passwordController.text,
           );
 
+
           final (e, p, message) =
           await ApiService.createEnfantWithNewParent(req);
           _showSuccessDialog(
               message.isNotEmpty ? message : 'Enfant et parent créés avec succès.');
         }
+
 
         _resetForm();
       }
@@ -273,6 +315,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
       if (mounted) setState(() => _isLoading = false);
     }
   }
+
 
   void _resetForm() {
     _formKey.currentState?.reset();
@@ -305,6 +348,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     });
   }
 
+
   void _showSuccessDialog(String msg) {
     showDialog(
       context: context,
@@ -318,6 +362,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     );
   }
 
+
   void _showErrorDialog(String msg) {
     showDialog(
       context: context,
@@ -330,6 +375,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
       ),
     );
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -371,6 +417,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                     ),
                     const SizedBox(height: 12),
 
+
                     // Sexe
                     Text('Sexe', style: _label16()),
                     const SizedBox(height: 6),
@@ -400,6 +447,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                     ),
                     const SizedBox(height: 8),
 
+
                     // Date de naissance (DD MM YYYY)
                     Text('Date de naissance', style: _label16()),
                     const SizedBox(height: 6),
@@ -413,6 +461,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
+
 
                     // Allergie / Remarque
                     Row(
@@ -428,6 +477,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
+
 
                     // Niveau scolaire
                     DropdownButtonFormField<int>(
@@ -446,7 +496,9 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                 ),
               ),
 
+
               const SizedBox(height: 16),
+
 
               // ========= Carte PARENT =========
               _SectionCard(
@@ -497,6 +549,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                         ],
                       ),
                       const SizedBox(height: 10),
+
 
                       if (!_parentExiste) ...[
                         Row(
@@ -554,7 +607,9 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
                 ),
               ),
 
+
               const SizedBox(height: 24),
+
 
               // Bouton Envoyer / Enregistrer
               SizedBox(
@@ -590,7 +645,9 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     );
   }
 
+
   // ====== Widgets courts ======
+
 
   Widget _tf(
       TextEditingController c,
@@ -604,6 +661,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
       }) {
     return TextFormField(
       controller: c,
+      enabled: !widget.readOnly,
       obscureText: obscure,
       keyboardType: keyboardType,
       maxLines: maxLines,
@@ -623,6 +681,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
     );
   }
 
+
   Widget _miniDateField(TextEditingController c,
       {required String hint, required int max, double width = 64}) {
     return SizedBox(
@@ -640,6 +699,7 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
       ),
     );
   }
+
 
   @override
   void dispose() {
@@ -669,7 +729,9 @@ class _FormulaireInscriptionPageState extends State<FormulaireInscriptionPage> {
   }
 }
 
+
 /* ==================== Section Card ==================== */
+
 
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
@@ -679,10 +741,12 @@ class _SectionCard extends StatelessWidget {
     required this.child,
   });
 
+
   final Color borderColor;
   final String title;
   final TextStyle titleStyle;
   final Widget child;
+
 
   @override
   Widget build(BuildContext context) {

@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import 'package:app_links/app_links.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
+import 'package:smartkids_clean/screens/admin/admin_inscriptions_page.dart';
+import 'package:smartkids_clean/screens/admin/financial_overview_screen.dart';
 // Services
 import 'services/auth_service.dart';
 
@@ -48,7 +50,8 @@ import 'screens/parent/parent_menu_week_page.dart';
 import 'screens/parent/parent_profile_page.dart';
 import 'screens/parent/parent_report_card_page.dart';
 import 'screens/parent/parent_child_picker_page.dart';
-import 'screens/parent/parent_schedule_page.dart';
+import 'screens/parent/parent_schedule_page.dart' ;
+import 'screens/parent/parent_emploi_annee_page.dart';
 
 // Chat
 import 'screens/chat/chat_rooms_page.dart';
@@ -165,6 +168,14 @@ class _SmartKidsAppState extends State<SmartKidsApp> {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFA19AD3)),
         useMaterial3: true,
+        scaffoldBackgroundColor: const Color(0xFFFFFFFF), // ← Ajouter
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFFFFFFF), // ← Ajouter
+          surfaceTintColor: Colors.transparent, // ← CRUCIAL
+          foregroundColor: Colors.black,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+        ),
       ),
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -201,8 +212,10 @@ class _SmartKidsAppState extends State<SmartKidsApp> {
         EventCreatePage.route: (_) => const EventCreatePage(),
         WeeklyMenuAdminPage.route: (_) => const WeeklyMenuAdminPage(),
         GlobalStatPage.route: (_) => const GlobalStatPage(),
+        FinancialOverviewScreen.route: (_) => const FinancialOverviewScreen(),
+        AdminInscriptionsPage.route: (_) => const AdminInscriptionsPage(),
 
-        // Emplois (admin)
+// Emplois (admin)
         EmploiClasseAnneePage.route: (_) => const EmploiClasseAnneePage(),
         GenerateEmploisPage.route: (_) => const GenerateEmploisPage(),
 
@@ -212,6 +225,7 @@ class _SmartKidsAppState extends State<SmartKidsApp> {
         '/parent/menu-week': (_) => const ParentMenuWeekPage(),
         '/parent/report-card': (_) => const ParentReportCardPage(),
         '/parent/profile': (_) => const ParentProfilePage(),
+        ParentEmploiAnneePage.route: (_) => const ParentEmploiAnneePage(),
 
         // Changement mot de passe
         ChangePwdMethodScreen.route: (_) => const ChangePwdMethodScreen(),
@@ -220,14 +234,9 @@ class _SmartKidsAppState extends State<SmartKidsApp> {
         ChangePwdNewPassScreen.route: (_) => const ChangePwdNewPassScreen(),
 
         // Page avec arguments
-        ParentSchedulePage.route: (ctx) {
-          final args = ModalRoute.of(ctx)!.settings.arguments as ParentScheduleArgs?;
-          if (args == null) return const ParentChildPickerPage();
-          return ParentSchedulePage(
-            enfants: args.enfants,
-            initialChild: args.initialChild,
-          );
-        },
+        ParentSchedulePage.route: (_) => const ParentSchedulePage(),
+
+
       },
     );
   }

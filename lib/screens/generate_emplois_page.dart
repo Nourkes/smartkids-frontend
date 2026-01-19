@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../config/api_config.dart';
 import '../services/api_client.dart';
 import '../services/emploi_api.dart';
+import '../theme/app_colors.dart';
 import 'template_calendar_page.dart';
 
 class GenerateEmploisPage extends StatefulWidget {
@@ -42,6 +44,49 @@ class _GenerateEmploisPageState extends State<GenerateEmploisPage> {
     super.dispose();
   }
 
+  /* ========================= HELPERS ========================= */
+
+  InputDecoration _input(String label) => InputDecoration(
+    labelText: label,
+
+    // 🏷️ LABEL (titre)
+    labelStyle: GoogleFonts.poppins(
+      fontSize: 15,
+      fontWeight: FontWeight.w500,
+      color: Colors.black,
+    ),
+
+    floatingLabelStyle: GoogleFonts.poppins(
+      fontSize: 17,
+      fontWeight: FontWeight.w500,
+      color: Colors.black,
+    ),
+
+    filled: true,
+    fillColor: Colors.white,
+
+    contentPadding:
+    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+
+    // ⬜️ BORDER NORMAL
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(
+        color: Colors.black.withOpacity(0.15), // 🖤 noir clair
+        width: 1,
+      ),
+    ),
+
+    // 🎯 BORDER FOCUS
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(
+        color: AppColors.mint, // mint au focus
+        width: 1.4,
+      ),
+    ),
+  );
+
   Future<void> _pickDate(TextEditingController c) async {
     final now = DateTime.now();
     DateTime init = now;
@@ -67,19 +112,17 @@ class _GenerateEmploisPageState extends State<GenerateEmploisPage> {
     }
   }
 
-  /// Parse tolérant : "1,2,4" | "1 2 4" | "1;2;4" | "1،2٬4" | "1，2"
   List<int> _parseIds(String raw) {
-    final noMarks = raw.replaceAll('\u200F', '').replaceAll('\u200E', '');
-    final normalized = noMarks.replaceAll(RegExp(r'[،٬٫，；;]'), ',');
-    final parts = normalized.split(RegExp(r'[^0-9]+'));
-    final ids = <int>[];
-    for (final p in parts) {
-      if (p.isEmpty) continue;
-      final v = int.tryParse(p);
-      if (v != null) ids.add(v);
-    }
-    return ids;
+    final normalized =
+    raw.replaceAll(RegExp(r'[،٬٫，；;]'), ',').split(RegExp(r'[^0-9]+'));
+    return normalized
+        .where((e) => e.isNotEmpty)
+        .map(int.tryParse)
+        .whereType<int>()
+        .toList();
   }
+
+  /* ========================= ACTIONS ========================= */
 
   Future<void> _generateAll() async {
     if (!_formKey.currentState!.validate()) return;
@@ -89,7 +132,7 @@ class _GenerateEmploisPageState extends State<GenerateEmploisPage> {
 
       final ids = _parseIds(_classeIdsCtrl.text);
       final res = await _api.generateAll(
-        classeIds: ids.isEmpty ? null : ids, // null => TOUTES les classes
+        classeIds: ids.isEmpty ? null : ids,
         periodStart: _periodStartCtrl.text,
         periodEnd: _periodEndCtrl.text,
         effectiveFrom: _effectiveCtrl.text,
@@ -111,12 +154,13 @@ class _GenerateEmploisPageState extends State<GenerateEmploisPage> {
     try {
       await _api.publish(templateId);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Template publié ✅')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Template publié')),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Publish: $e')));
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -125,148 +169,242 @@ class _GenerateEmploisPageState extends State<GenerateEmploisPage> {
   Future<void> _openPreview(int templateId) async {
     await _ensureLogged();
     if (!mounted) return;
-    Navigator.of(context).push(
+    Navigator.push(
+      context,
       MaterialPageRoute(
         builder: (_) => TemplateCalendarPage(templateId: templateId),
       ),
     );
   }
 
+  /* ========================= UI ========================= */
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Générer emplois')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextFormField(
-              controller: _classeIdsCtrl,
-              keyboardType: TextInputType.visiblePassword, // clavier avec virgule
-              enableSuggestions: false,
-              autocorrect: false,
-              inputFormatters: [
-                TextInputFormatter.withFunction((oldValue, newValue) {
-                  var t = newValue.text
-                      .replaceAll('\u200F', '')
-                      .replaceAll('\u200E', '')
-                      .replaceAll(RegExp(r'[、，؛،٬٫；;]'), ',');
-                  return newValue.copyWith(
-                    text: t,
-                    selection: TextSelection.collapsed(offset: t.length),
-                  );
-                }),
-              ],
-              decoration: const InputDecoration(
-                labelText: 'IDs des classes (ex: 1,2,4) — laisser vide pour TOUTES',
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _periodStartCtrl,
-                    readOnly: true,
-                    decoration: InputDecoration(
-                      labelText: 'Début période',
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.date_range),
-                        onPressed: () => _pickDate(_periodStartCtrl),
-                      ),
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              /// HEADER
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(
+                      Icons.chevron_left_rounded,
+                      size: 30,
+                      color: AppColors.pink,
                     ),
-                    validator: (v) => v!.isEmpty ? 'Obligatoire' : null,
+                    onPressed: () => Navigator.pop(context),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _periodEndCtrl,
-                    readOnly: true,
-                    decoration: InputDecoration(
-                      labelText: 'Fin période',
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.date_range),
-                        onPressed: () => _pickDate(_periodEndCtrl),
-                      ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Générer emplois',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.pink,
+                      fontSize: 22,
                     ),
-                    validator: (v) => v!.isEmpty ? 'Obligatoire' : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              TextFormField(
+                controller: _classeIdsCtrl,
+                decoration: _input(
+                    'IDs des classes (ex: 1,2,4) — laisser vide pour TOUTES'),
+                keyboardType: TextInputType.visiblePassword,
+                inputFormatters: [
+                  TextInputFormatter.withFunction((o, n) {
+                    final t =
+                    n.text.replaceAll(RegExp(r'[،٬٫，；;]'), ',');
+                    return n.copyWith(
+                        text: t,
+                        selection:
+                        TextSelection.collapsed(offset: t.length));
+                  })
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _periodStartCtrl,
+                      readOnly: true,
+                      decoration: _input('Début période').copyWith(
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.date_range,
+                              color: AppColors.lavender),
+                          onPressed: () => _pickDate(_periodStartCtrl),
+                        ),
+                      ),
+                      validator: (v) => v!.isEmpty ? 'Obligatoire' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _periodEndCtrl,
+                      readOnly: true,
+                      decoration: _input('Fin période').copyWith(
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.date_range,
+                              color: AppColors.lavender),
+                          onPressed: () => _pickDate(_periodEndCtrl),
+                        ),
+                      ),
+                      validator: (v) => v!.isEmpty ? 'Obligatoire' : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              TextFormField(
+                controller: _effectiveCtrl,
+                readOnly: true,
+                decoration: _input('Effectif à partir de').copyWith(
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.date_range,
+                        color: AppColors.lavender),
+                    onPressed: () => _pickDate(_effectiveCtrl),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
+                validator: (v) => v!.isEmpty ? 'Obligatoire' : null,
+              ),
+              const SizedBox(height: 12),
 
-            TextFormField(
-              controller: _effectiveCtrl,
-              readOnly: true,
-              decoration: InputDecoration(
-                labelText: 'Effectif à partir de',
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.date_range),
-                  onPressed: () => _pickDate(_effectiveCtrl),
+              SwitchListTile(
+                value: _publishAuto,
+                onChanged: (v) => setState(() => _publishAuto = v),
+                activeColor: AppColors.mint,
+                title: Text(
+                  'Publier automatiquement après génération',
+                  style:
+                  GoogleFonts.poppins(fontWeight: FontWeight.w500),
                 ),
+                contentPadding: EdgeInsets.zero,
               ),
-              validator: (v) => v!.isEmpty ? 'Obligatoire' : null,
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 16),
 
-            SwitchListTile(
-              value: _publishAuto,
-              onChanged: (v) => setState(() => _publishAuto = v),
-              title: const Text('Publier automatiquement après génération'),
-              contentPadding: EdgeInsets.zero,
-            ),
-            const SizedBox(height: 16),
-
-            FilledButton.icon(
-              onPressed: _loading ? null : _generateAll,
-              icon: const Icon(Icons.auto_awesome),
-              label: _loading
-                  ? const Text('Génération...')
-                  : const Text('Générer les emplois'),
-            ),
-            const SizedBox(height: 24),
-
-            if (_result.isNotEmpty)
-              const Text(
-                'Résultat',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-
-            ..._result.map(
-                  (row) => Card(
-                child: ListTile(
-                  title: Text(
-                    'Classe #${row['classe_id']}  •  template: ${row['template_id']}',
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _loading ? null : _generateAll,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.mint,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
-                  subtitle: Text(
-                    'slots: ${row['slots']}  •  non placés: ${row['unplaced']}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      IconButton(
-                        tooltip: 'Aperçu calendrier',
-                        icon: const Icon(Icons.visibility),
-                        onPressed: _loading
-                            ? null
-                            : () => _openPreview(row['template_id'] as int),
+                      // ⬅️ Icône à gauche
+                      Positioned(
+                        left: 12,
+                        child: Icon(
+                          Icons.auto_awesome,
+                          size: 20,
+                          color: Colors.white,
+                        ),
                       ),
-                      IconButton(
-                        tooltip: 'Publier',
-                        icon: const Icon(Icons.publish),
-                        onPressed:
-                        _loading ? null : () => _publish(row['template_id'] as int),
+
+                      // 🏷️ Texte parfaitement centré
+                      Text(
+                        _loading ? 'Génération...' : 'Générer les emplois',
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
-          ],
+
+              const SizedBox(height: 24),
+
+              if (_result.isNotEmpty)
+                Text(
+                  'Résultat',
+                  style: GoogleFonts.poppins(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+
+              ..._result.map(
+                    (row) => Container(
+                  margin: const EdgeInsets.only(top: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white, // ⬅ fond blanc
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: AppColors.mint, // ⬅ stroke mint
+                      width: 1.3,
+                    ),
+                  ),
+                  child: ListTile(
+                    contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+
+                    title: Text(
+                      'Classe #${row['classe_id']} • Template ${row['template_id']}',
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w500,
+                        fontSize: 15,
+                        color: Colors.black,
+                      ),
+                    ),
+
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Slots: ${row['slots']} • Non placés: ${row['unplaced']}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(
+                            Icons.visibility,
+                            color: AppColors.lavender,
+                          ),
+                          onPressed: _loading
+                              ? null
+                              : () => _openPreview(row['template_id'] as int),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.publish,
+                            color: AppColors.mint,
+                          ),
+                          onPressed: _loading
+                              ? null
+                              : () => _publish(row['template_id'] as int),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+            ],
+          ),
         ),
       ),
     );

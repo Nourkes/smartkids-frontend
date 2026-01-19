@@ -196,7 +196,7 @@ class ActivitesApi {
   }
 
   static Future<List<String>> types() async {
-    final res = await _get('/admin/activites/types');
+    final res = await _get('/activites/types');
     final dynamic body = res;
 
     final list = (body is Map && body['data'] is List)

@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../models/parent_model.dart';
 import '../services/api_service.dart';
+import '../theme/app_colors.dart';
 
 class ParentManagementPage extends StatefulWidget {
   const ParentManagementPage({super.key});
@@ -150,23 +151,43 @@ class _ParentManagementPageState extends State<ParentManagementPage> {
     final cellText   = GoogleFonts.inter(fontSize: 12.7, fontWeight: FontWeight.w600, color: const Color(0xFFA0A0A0));
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F7),
+      backgroundColor: Colors.white,
+
+      /* ================= APP BAR ================= */
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(
+            Icons.chevron_left_rounded,
+            size: 30,
+            color: AppColors.pink,
+          ),
+          onPressed: () => Navigator.pop(context),
+        ),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        surfaceTintColor: Colors.white,
+        scrolledUnderElevation: 0,
+
+        // 🔹 Titre centré
+        centerTitle: true,
+        title: const Text(
+          'Gestion des parents',
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: AppColors.pink,
+            fontSize: 22,
+          ),
+        ),
+      ),
+
+      /* ================= BODY ================= */
       body: SafeArea(
         child: Column(
           children: [
+            // ⬇️ TOUT TON CONTENU EXISTANT (inchangé)
+
             // ─── Title bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Row(
-                children: [
-                  IconButton(onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_ios_new_rounded)),
-                  Text('Parent Management',
-                      style: GoogleFonts.poppins(fontSize: 20, fontWeight: FontWeight.w700, color: kPurple)),
-                  const Spacer(),
-                  if (_loading) const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                ],
-              ),
-            ),
+
 
             // ─── Search + tools
             Padding(
@@ -174,27 +195,25 @@ class _ParentManagementPageState extends State<ParentManagementPage> {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 260, height: 32,
+                    width: 300,
+                    height: 42,
                     child: TextField(
                       controller: _searchCtrl,
-                      style: GoogleFonts.inter(fontSize: 12, color: Colors.black87),
                       decoration: InputDecoration(
-                        hintText: 'Search by ID, name or email',
-                        hintStyle: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w400, color: const Color(0xFF8E8D93)),
-                        prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF8E8D93)),
-                        isDense: true, filled: true, fillColor: const Color(0xFFF5F4F9),
-                        contentPadding: EdgeInsets.zero,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                        hintText: 'Rechercher par nom ou email',
+                        prefixIcon: const Icon(Icons.search_rounded, color: AppColors.lavender),
+                        filled: true,
+                        fillColor: const Color(0xFFF9F9FB),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  _ToolChip(
-                    label: 'Rafraîchir',
-                    icon: Icons.refresh_rounded,
-                    onTap: _fetch,
-                  ),
+
+
                 ],
               ),
             ),
@@ -228,29 +247,23 @@ class _ParentManagementPageState extends State<ParentManagementPage> {
                             dataTextStyle: cellText,
                             columns: const [
                               DataColumn(label: SizedBox(width: 28)),
-                              DataColumn(label: Text('ID')),
-                              DataColumn(label: Text('Name')),
+                              DataColumn(label: Text('Nom')),
                               DataColumn(label: Text('Email')),
                               DataColumn(label: Text('Profession')),
                               DataColumn(label: Text('Téléphone')),
                               DataColumn(label: Text('Adresse')),
-                              DataColumn(label: Text('Urgence Nom')),
-                              DataColumn(label: Text('Urgence Tel')),
-                              DataColumn(label: Text('Enfants IDs')),
-                              DataColumn(label: Text('Action')),
+
+                              DataColumn(label: Text('Enfants')),
+                              DataColumn(label: Text('Actions')),
                             ],
+
                             rows: _rows.map((p) {
                               final isSelected = p.id != null && _selectedIds.contains(p.id);
-                              final enfantsIds = (p.enfants ?? const <EnfantSummary>[])
-                                  .map((e) => e.id.toString()).join(', ');
+                              final enfantsNames = (p.enfants ?? const <EnfantSummary>[])
+                                  .map((e) => e.nom ?? '—')
+                                  .join(', ');
+
                               return DataRow(
-                                selected: isSelected,
-                                onSelectChanged: (v) {
-                                  if (p.id == null) return;
-                                  setState(() {
-                                    v == true ? _selectedIds.add(p.id!) : _selectedIds.remove(p.id);
-                                  });
-                                },
                                 cells: [
                                   DataCell(_TinyCheckbox(
                                     value: isSelected,
@@ -261,15 +274,12 @@ class _ParentManagementPageState extends State<ParentManagementPage> {
                                       });
                                     },
                                   )),
-                                  DataCell(Text(p.id?.toString() ?? '—')),
                                   DataCell(Text(p.user?.name ?? '—')),
                                   DataCell(Text(p.user?.email ?? '—')),
                                   DataCell(Text(p.profession ?? '—')),
                                   DataCell(Text(p.telephone ?? '—')),
                                   DataCell(Text(p.adresse ?? '—')),
-                                  DataCell(Text(p.contactUrgenceNom ?? '—')),
-                                  DataCell(Text(p.contactUrgenceTelephone ?? '—')),
-                                  DataCell(Text(enfantsIds.isEmpty ? '—' : enfantsIds)),
+                                  DataCell(Text(enfantsNames.isEmpty ? '—' : enfantsNames)),
                                   DataCell(Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -288,6 +298,7 @@ class _ParentManagementPageState extends State<ParentManagementPage> {
                                 ],
                               );
                             }).toList(),
+
                           ),
                         ),
                       ),

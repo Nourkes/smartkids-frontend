@@ -9,6 +9,7 @@ class Educateur {
   final String? diplome;
   final DateTime? dateEmbauche;
   final double? salaire;
+  final String? name;
 
   final String? nom;
   final String? prenom;
@@ -35,6 +36,8 @@ class Educateur {
     this.photo,
     this.classes = const [],
     this.activites = const [],
+    this.name,
+
   });
 
   String get displayName {
@@ -74,45 +77,40 @@ class Educateur {
 
     String? prenom = (j['prenom'] ?? userJson?['prenom'])?.toString();
     String? nom    = (j['nom']    ?? userJson?['nom'])?.toString();
+    name: j['name']?.toString();
 
+    // ✅ AJOUT ICI
     if ((prenom == null || prenom.isEmpty) &&
         (nom == null || nom.isEmpty) &&
-        userJson?['name'] != null) {
-      final full = userJson!['name'].toString().trim();
-      final sp = full.split(RegExp(r'\s+'));
-      prenom = sp.isNotEmpty ? sp.first : null;
-      nom = sp.length > 1 ? sp.sublist(1).join(' ') : null;
-    }
-
-    // relations
-    final cls = <Classe>[];
-    final acts = <Activite>[];
-    if (j['classes'] is List) {
-      for (final c in (j['classes'] as List)) {
-        if (c is Map) cls.add(Classe.fromJson(c.cast<String, dynamic>()));
-      }
-    }
-    if (j['activites'] is List) {
-      for (final a in (j['activites'] as List)) {
-        if (a is Map) acts.add(Activite.fromJson(a.cast<String, dynamic>()));
-      }
+        j['name'] != null) {
+      final full = j['name'].toString().trim();
+      final parts = full.split(RegExp(r'\s+'));
+      prenom = parts.isNotEmpty ? parts.first : null;
+      nom = parts.length > 1 ? parts.sublist(1).join(' ') : null;
     }
 
     return Educateur(
-      id: _toInt(j['id']) ?? 0,
-      userId: _toInt(j['user_id']),
+      id: int.tryParse('${j['id']}') ?? 0,
+      userId: int.tryParse('${j['user_id']}'),
       diplome: j['diplome']?.toString(),
-      dateEmbauche: _toDate(j['date_embauche']),
       salaire: _toDouble(j['salaire']),
-      nom: nom,
+      user: j['email'] != null
+          ? User(
+        id: null,
+        name: j['name']?.toString() ?? '',
+        email: j['email'].toString(),
+        role: 'educateur', // valeur logique
+      )
+          : null,
       prenom: prenom,
-      user: userJson != null ? User.fromJson(userJson) : null,
-      telephone: j['telephone']?.toString(),  // ✅
-      photo: j['photo']?.toString(),          // ✅ (ex: "educateurs/xyz.webp")
-      classes: cls,
-      activites: acts,
+      nom: nom,
+      telephone: j['telephone']?.toString(),
+      photo: j['photo']?.toString(),
+      dateEmbauche: _toDate(j['date_embauche']), // ✅ ICI
+
     );
   }
+
 
   Map<String, dynamic> toJson() => {
     'id': id,
